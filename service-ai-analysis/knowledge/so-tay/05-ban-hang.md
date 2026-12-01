@@ -48,11 +48,19 @@ Quy trình của nhân viên bán hàng (NVBH).
 - Biên bản đang chờ quản lý thì đơn đó chưa nhận tiếp được. Người nhận hàng không tự duyệt biên bản của mình.
 
 ## Kiểm kho mỹ phẩm hàng tuần
-- Mỗi tuần kiểm kho 1 lần (chuông nhắc "Kiểm kho mỹ phẩm tuần này"): tab Kiểm kho tuần → Bắt đầu kiểm kho.
-- Đếm thực tế từng lô (số lô, HSD in trên bao bì). Phiếu không hiện số trên hệ thống để đếm khách quan; phải nhập số đếm cho tất cả các lô.
+- Mỗi tuần kiểm kho 1 lần (chuông nhắc "Kiểm kho mỹ phẩm tuần này"): tab Kiểm kho tuần → Bắt đầu kiểm kho (đã có người đếm thì nút ghi "Tiếp tục kiểm kho (đã đếm 8/13 lô, 2 người)").
+- Đếm thực tế từng lô (số lô, HSD in trên bao bì). Phiếu không hiện số trên hệ thống để đếm khách quan; phải đếm đủ tất cả các lô mới gửi được.
 - Hàng lỗi (móp, rò rỉ, đổi màu...) ghi số lượng, tình trạng và chụp ảnh. Lô hết hạn đã được tách riêng vẫn đếm (để riêng, không bán).
 - Gặp hàng không có trong danh sách: Thêm hàng ngoài danh sách (sản phẩm, số lô, NSX, HSD, số đếm).
 - Lệch dù chỉ 1 sản phẩm hoặc có hàng lỗi: phiếu chuyển quản lý đếm lại và chốt số; khớp hết thì phiếu tự hoàn tất.
+
+## Nhiều người cùng đếm, lưu nháp kiểm kho
+- Phiếu kiểm kho là phiếu nháp chung của cả tuần, lưu trên hệ thống: nhập số đến đâu tự lưu đến đó (tiêu đề ghi "Đã lưu lúc ..."). Đóng hộp thoại, tải lại trang, đổi máy (điện thoại / máy tính) hay hết ca vẫn còn số, mở lại đếm tiếp.
+- Nhiều NVBH chia nhau đếm (mỗi người một kệ) cùng một phiếu: mỗi người nhập lô mình đếm. Màn hình mọi người tự cập nhật.
+- Lô ai đã đếm thì khóa cho người đó: người khác thấy "Đã đếm bởi A lúc ...", không thấy số và không sửa được (đếm độc lập, không chép số của nhau).
+- Đếm nhầm lô của mình: sửa lại số, hoặc bấm Nhả lô để người khác đếm. Lô người khác đã đếm mà cần đếm lại: nhờ người đó nhả lô; người đó vắng thì nhờ quản lý Nhả hộ.
+- Đầu phiếu ghi tiến độ "Đã đếm x/y lô • Người đếm: ...". Đủ lô thì một người bấm Gửi phiếu kiểm kho; phiếu ghi tên tất cả người đã đếm và từng lô do ai đếm. Gửi xong thì nháp được xóa; tuần sau bắt đầu phiếu mới.
+- Người đã tham gia đếm không chốt phiếu đó (kể cả quản lý); người khác trong ban quản lý chốt.
 
 ## Đề xuất nhập mỹ phẩm, lô hàng khi bán
 - Thấy mỹ phẩm sắp hết: tab Đề xuất nhập → Tạo đề xuất nhập (sản phẩm, số lượng, lý do). NVBH chỉ đề xuất mỹ phẩm; quản lý duyệt và đặt hàng nhà cung cấp.
