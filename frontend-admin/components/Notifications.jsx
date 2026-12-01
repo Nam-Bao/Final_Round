@@ -35,14 +35,15 @@ export function TaskProvider({ children }) {
     socket.on('connect', () => { setConnected(true); reload(); }); // kết nối lại: lấy lại số việc phòng khi lỡ thông báo
     socket.on('disconnect', () => setConnected(false));
     socket.on('changed', ({ topics = [] }) => {
-      reload();
+      // Lưu nháp kiểm kho (mỗi lô) không đổi số việc chờ: không tải lại chuông
+      if (topics.some((t) => t !== 'stock-count-draft')) reload();
       window.dispatchEvent(new CustomEvent('o2o:changed', { detail: { topics } }));
     });
     const timer = setInterval(reload, FALLBACK_REFRESH_MS);
     return () => { socket.disconnect(); clearInterval(timer); };
   }, [reload]);
 
-  const countFor = useCallback((path) => tasks.filter((t) => t.path === path).reduce((s, t) => s + (t.count || 0), 0), [tasks]);
+  const countFor = useCallback((path) => tasks.filter((t) => String(t.path || '').split('?')[0] === path).reduce((s, t) => s + (t.count || 0), 0), [tasks]);
   return <TaskContext.Provider value={{ tasks, countFor, connected, reload }}>{children}</TaskContext.Provider>;
 }
 

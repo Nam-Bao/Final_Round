@@ -76,6 +76,26 @@ app.listen(PORT, async() => {
         // Đề xuất cũ đã ghi "đã đặt hàng" theo cách cũ mà chưa nhận hàng và chưa có đơn đặt hàng => về "đã duyệt, chưa đặt" để tạo đơn đặt hàng mới
         const [, legacy] = await sequelize.query(`UPDATE "InventoryRequests" r SET ordered_at = NULL, ordered_by = NULL WHERE r.type = 'PURCHASE_ORDER' AND r.status = 'APPROVED' AND r.ordered_at IS NOT NULL AND r.received_at IS NULL AND NOT EXISTS (SELECT 1 FROM "PurchaseOrders" p WHERE p.request_id = r.id)`);
         if (legacy?.rowCount) console.log(`🧾 ${legacy.rowCount} đề xuất cũ đã đặt hàng (cách cũ) chuyển về chờ tạo đơn đặt hàng`);
+        // Hoàn / trả hàng: kiểm tra hàng có quản lý duyệt, CSKH chuyển khoản hoàn, gửi trả hàng không đạt, phí GHN, hoàn nhiều lần
+        await sequelize.query(`DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_OrderReturns_status') THEN
+            ALTER TYPE "enum_OrderReturns_status" ADD VALUE IF NOT EXISTS 'REVIEW';
+            ALTER TYPE "enum_OrderReturns_status" ADD VALUE IF NOT EXISTS 'REFUND_PENDING';
+          END IF;
+        END $$;`);
+        await sequelize.query(`ALTER TABLE "OrderReturns" ADD COLUMN IF NOT EXISTS "refund_goods" DECIMAL(12,2), ADD COLUMN IF NOT EXISTS "refund_shipping" DECIMAL(12,2),
+          ADD COLUMN IF NOT EXISTS "parent_return_id" UUID, ADD COLUMN IF NOT EXISTS "round" INTEGER DEFAULT 1,
+          ADD COLUMN IF NOT EXISTS "inspect_result" VARCHAR(10), ADD COLUMN IF NOT EXISTS "inspect_note" TEXT, ADD COLUMN IF NOT EXISTS "inspect_images" JSONB, ADD COLUMN IF NOT EXISTS "inspect_restock" BOOLEAN,
+          ADD COLUMN IF NOT EXISTS "inspected_by" UUID, ADD COLUMN IF NOT EXISTS "inspected_at" TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS "review_reasons" JSONB, ADD COLUMN IF NOT EXISTS "reviewed_by" UUID, ADD COLUMN IF NOT EXISTS "reviewed_at" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "review_note" TEXT,
+          ADD COLUMN IF NOT EXISTS "refund_requested_by" UUID, ADD COLUMN IF NOT EXISTS "refund_requested_at" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "refunded_by" UUID, ADD COLUMN IF NOT EXISTS "pickup_fee" INTEGER,
+          ADD COLUMN IF NOT EXISTS "back_method" VARCHAR(10), ADD COLUMN IF NOT EXISTS "back_status" VARCHAR(12), ADD COLUMN IF NOT EXISTS "back_tracking_code" VARCHAR(255), ADD COLUMN IF NOT EXISTS "back_fee" INTEGER,
+          ADD COLUMN IF NOT EXISTS "back_deadline" TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS "back_done_at" TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS "defect_action" VARCHAR(16), ADD COLUMN IF NOT EXISTS "defect_note" TEXT, ADD COLUMN IF NOT EXISTS "defect_by" UUID, ADD COLUMN IF NOT EXISTS "defect_at" TIMESTAMPTZ`);
+        await sequelize.query('ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "ghn_fee" INTEGER, ADD COLUMN IF NOT EXISTS "exchange_return_id" UUID');
+        // Yêu cầu hoàn trả đang mở: tính lại tiền hoàn theo cách mới (hoàn đơn giao hàng đổi trước đây ra 0đ)
+        const fixedReturns = await require('./controllers/return.controller').recalcOpenReturns();
+        if (fixedReturns) console.log(`↩️  Tính lại tiền hoàn cho ${fixedReturns} yêu cầu hoàn trả đang mở`);
         await sequelize.query('ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "points_used" INTEGER, ADD COLUMN IF NOT EXISTS "refund_account" VARCHAR(200)');
         // sync thường không thêm cột vào bảng đã có => tự bổ sung cột mới cho DB cũ
         await sequelize.query('ALTER TABLE "ProductDetails" ADD COLUMN IF NOT EXISTS "is_prescription" BOOLEAN NOT NULL DEFAULT false');
@@ -90,6 +110,7 @@ app.listen(PORT, async() => {
         END $$;`);
         await sequelize.query('ALTER TABLE "ProductDetails" ADD COLUMN IF NOT EXISTS "concerns" JSONB');
         await sequelize.query('ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "safety_screening" JSONB');
+        await sequelize.query(`ALTER TABLE "StockCounts" ADD COLUMN IF NOT EXISTS "kind" VARCHAR(10) NOT NULL DEFAULT 'PRODUCT', ADD COLUMN IF NOT EXISTS "usage" JSONB, ADD COLUMN IF NOT EXISTS "counters" JSONB`);
         // Sản phẩm cũ chưa có nhãn "Vấn đề da": gắn nhãn ban đầu theo tên / công dụng / thành phần (quản lý sửa lại được)
         const [untagged] = await sequelize.query('SELECT d.id, p.name, d.short_description, d.benefits, d.ingredients, d.skin_types FROM "ProductDetails" d JOIN "Products" p ON p.id = d.product_id WHERE d.concerns IS NULL');
         for (const row of untagged) {

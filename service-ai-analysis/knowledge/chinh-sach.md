@@ -63,8 +63,9 @@ Mỗi mục "## " là 1 đoạn trong kho; chatbot trích dẫn theo tên mục.
 8.4. Cách xử lý mặc định là đổi sản phẩm. Sản phẩm hết hàng thì đổi sang sản phẩm khác có giá trị không vượt giá trị hàng trả, phần chênh lệch được cộng thành Điểm GlowSkin; hoặc hoàn tiền nếu khách đồng ý.
 8.5. {{SALE_RULE}}. {{SALE_OUT_OF_STOCK_RULE}}.
 8.6. Sản phẩm trả phải còn đủ hộp, tem, phụ kiện và chưa qua sử dụng (trừ lỗi chỉ phát hiện khi mở). Mỗi đơn chỉ yêu cầu hoàn trả một lần.
-8.7. Quy trình: nhân viên duyệt hồ sơ trong 24 giờ làm việc, GHN đến lấy hàng (GlowSkin trả phí vận chuyển), kho kiểm tra, rồi giao sản phẩm đổi hoặc hoàn tiền.
-8.8. Số tiền hoàn = giá các sản phẩm trả lại trừ phần voucher đã giảm tương ứng. Trả lại toàn bộ đơn thì được hoàn thêm phí vận chuyển ban đầu.
+8.7. Quy trình: nhân viên duyệt hồ sơ trong 24 giờ làm việc, GHN đến lấy hàng (GlowSkin trả phí vận chuyển), kho kiểm tra, rồi giao sản phẩm đổi hoặc hoàn tiền. Khách không trả phí vận chuyển khi hàng lỗi do nhà sản xuất, vận chuyển hoặc giao sai.
+8.8. Số tiền hoàn = số tiền khách thực trả cho các sản phẩm trả lại (đã trừ voucher tương ứng). Trả lại toàn bộ đơn thì được hoàn thêm phí vận chuyển ban đầu. Sản phẩm đổi bị lỗi và khách trả tiếp thì tiền hoàn tính theo đơn mua ban đầu (gồm cả phí vận chuyển ban đầu nếu trả hết hàng).
+8.9. Sản phẩm kiểm tra không đạt điều kiện (đã qua sử dụng, hư hỏng do khách, không đúng mô tả) thì không được đổi / hoàn. Khách chọn nhận lại qua GHN và trả phí vận chuyển khi nhận, hoặc đến phòng khám nhận trong 30 ngày; quá hạn phòng khám xử lý sản phẩm.
 
 ## 9. Voucher khuyến mãi
 9.1. Mỗi đơn hàng / hóa đơn chỉ áp dụng một mã; mỗi khách chỉ dùng mỗi mã một lần.

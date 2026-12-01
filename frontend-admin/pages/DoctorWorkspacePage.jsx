@@ -273,6 +273,7 @@ export default function DoctorWorkspacePage() {
                       {item.status === 'IN_PROGRESS' && <Tag color="processing">Đang khám</Tag>}
                       {(item.status === 'COMPLETED' || item.status === 'WAITING_FOR_SALE') && <Tag color="success">Đã xong</Tag>}
                       {(item.status === 'COMPLETED' || item.status === 'WAITING_FOR_SALE') && <Button size="small" icon={<PrinterOutlined />} onClick={(e) => { e.stopPropagation(); openPrint('prescription', item.id); }}>In đơn</Button>}
+                      {(item.status === 'COMPLETED' || item.status === 'WAITING_FOR_SALE') && <Button size="small" icon={<PrinterOutlined />} onClick={(e) => { e.stopPropagation(); openPrint('result', item.id); }}>Phiếu kết quả</Button>}
                     </Space>
                   }
                 />

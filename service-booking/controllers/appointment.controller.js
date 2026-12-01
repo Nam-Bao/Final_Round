@@ -543,6 +543,8 @@ const sepayWebhook = async (req, res) => {
 
     // SePay gửi MỌI giao dịch tới cả webhook đặt lịch lẫn webhook mỹ phẩm => chỉ nhận mã đứng riêng
     let outcome = await handleConsultTransfer(content, amount); // cọc tư vấn "TV xxxxxx"
+    // Thu tiền sau khám "HD xxxxxx": tiền về đủ thì tự chốt bill CSKH đã lập
+    if (!outcome) outcome = await handleCheckoutTransfer(content, amount, externalId);
     const match = !outcome && String(content || '').match(/(?<![a-z0-9])O2O\s?([a-z0-9]{6})/i);
     if (match) {
       const orderCode = match[1].toLowerCase();
@@ -619,7 +621,11 @@ const getConsultantQueues = async (req, res) => {
         customer_phone: patientProfile?.phone || customerInfo?.Profile?.phone || '',
         exam_fee,
         deposit_paid,
-        consult_credit: credits.filter(c => c.credit_appointment_id === apt.id).reduce((s, c) => s + Number(c.deposit_amount), 0)
+        consult_credit: credits.filter(c => c.credit_appointment_id === apt.id).reduce((s, c) => s + Number(c.deposit_amount), 0),
+        // Bill đã lập, chờ khách chuyển khoản (nội dung "HD xxxxxx")
+        pending_transfer: invoice?.pending_checkout || null,
+        // Đơn bác sĩ kê (để CSKH biết mục nào thêm ngoài đơn, thuốc kê đơn nào được bán)
+        doctor_medicines: (apt.doctor_prescription?.medicines || apt.prescribed_medicines || []).map((m) => (typeof m === 'string' ? m : m.product_id))
       };
 
       if (apt.status === 'CHECK_IN' && apt.source === WALK_IN) queues.walkIn.push(enrichedApt);
@@ -1304,38 +1310,70 @@ const inviteWalkIn = async (req, res) => {
   } catch (error) { walkInFail(res, error); }
 };
 
-const checkoutAppointment = async (req, res) => {
+// ===== CHỐT HÓA ĐƠN SAU KHÁM =====
+// Tiền mặt: chốt ngay. Chuyển khoản: lưu bill chờ, CSKH đưa khách mã VietQR nội dung "HD xxxxxx"; SePay báo tiền về đúng mã,
+// đủ tiền thì hệ thống tự chốt (tạo buổi dịch vụ, đơn mỹ phẩm, ghi thu). Khách chuyển sai nội dung: CSKH gắn giao dịch ngân hàng
+// đã có (tiền thật đã về) để chốt. Ngân hàng chưa báo: CSKH xác nhận tay kèm mã giao dịch => chốt, khoản thu chờ quản lý đối chiếu.
+const jwt = require('jsonwebtoken');
+const { BankTransaction } = require('../models');
+const checkoutCode = (aptId) => String(aptId).replace(/-/g, '').slice(0, 6).toUpperCase();
+// Chốt bill khi tiền về (webhook, không có người đăng nhập): gọi các dịch vụ khác bằng quyền của CSKH đã lập bill
+const asCashier = (p) => `Bearer ${jwt.sign({ id: p.cashier_id, role: p.cashier_role || 'CONSULTANT' }, process.env.JWT_SECRET, { expiresIn: '5m' })}`;
+const medicineIds = (list) => normalizeMedicines(list).map((m) => m.product_id);
+
+// paid: { method: BANK | MANUAL, status: VERIFIED | WAITING, amount, tx_ids, external_id, bank_ref, by } — tiền chuyển khoản đã nhận / đã xác nhận
+const runCheckout = async ({ id, body, user, authorization, paid = null }) => {
   // Khóa lịch hẹn từ đầu đến khi chốt xong: lần bấm thứ 2 (bấm đúp / gửi lại) phải chờ lần đầu xong rồi nhận "đã chốt bill",
   // không kịp tạo thêm đơn mỹ phẩm tại quầy (trừ kho 2 lần) hay ghi thêm lượt dùng mã giảm giá.
   const t = await sequelize.transaction();
   let finished = false;
-  const fail = async (status, body) => { finished = true; await t.rollback(); return res.status(status).json(body); };
+  const fail = async (status, payload) => { finished = true; await t.rollback(); return { status, body: payload }; };
   try {
-    const { id } = req.params;
     // Tổng tiền và số tiền giảm KHÔNG lấy từ client — server tự tính lại từ giá trong DB
-    const { selected_services = [], selected_packages = [], voucher_code, payment_method } = req.body;
-    const selected_medicines = normalizeMedicines(req.body.selected_medicines);
+    const { selected_services = [], selected_packages = [], voucher_code } = body;
+    const payment_method = paid || body.payment_method === 'VIETQR' ? 'VIETQR' : 'CASH';
+    const selected_medicines = normalizeMedicines(body.selected_medicines);
 
     const apt = await Appointment.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!apt) return fail(404, { message: 'Không tìm thấy lịch hẹn' });
     if (apt.status !== 'WAITING_FOR_SALE') {
       return fail(409, { message: 'Lịch hẹn chưa khám xong hoặc đã được thanh toán' });
     }
+    const invoice = await Invoice.findOne({ where: { appointment_id: id }, transaction: t, lock: t.LOCK.UPDATE });
 
-    // Mục CSKH thêm ngoài đơn của bác sĩ chưa qua bác sĩ xem => có chống chỉ định thì không bán, phải nhờ bác sĩ chỉ định
+    // Mục CSKH thêm ngoài đơn của bác sĩ
+    const doctorMeds = medicineIds(apt.doctor_prescription?.medicines || apt.prescribed_medicines);
     const notPrescribed = (list, prescribed) => list.filter((x) => !(prescribed || []).includes(x));
+    const addedMeds = selected_medicines.map((m) => m.product_id).filter((pid) => !doctorMeds.includes(pid));
+    // Thuốc kê đơn chỉ bán khi bác sĩ kê trong lần khám này
+    if (addedMeds.length) {
+      const info = await axios.get(`${GATEWAY_URL}/api/commerce/products/safety-info`, { params: { ids: addedMeds.join(',') }, headers: { Authorization: authorization } })
+        .then((r) => r.data.data || []).catch(() => null);
+      if (!info) return fail(503, { message: 'Không kiểm tra được thông tin sản phẩm, vui lòng thử lại' });
+      const rx = info.find((p) => p.is_prescription);
+      if (rx) return fail(400, { message: `${rx.name} là thuốc kê đơn, chỉ bán khi bác sĩ kê trong lần khám này` });
+    }
+    // Mục thêm ngoài đơn chưa qua bác sĩ xem => kiểm tra theo sàng lọc an toàn của khách
     const { checkPrescription } = require('./safety.controller');
-    const addedWarnings = (await checkPrescription({
+    const addedWarnings = await checkPrescription({
       patient_profile_id: apt.patient_profile_id,
-      services: notPrescribed(selected_services, apt.prescribed_services), packages: notPrescribed(selected_packages, apt.prescribed_packages),
-      medicines: notPrescribed(selected_medicines.map((m) => m.product_id), (apt.prescribed_medicines || []).map((m) => (typeof m === 'string' ? m : m.product_id))),
-      authorization: req.headers.authorization,
-    })).filter((w) => w.severity === 'CONTRAINDICATED');
-    if (addedWarnings.length) {
-      return fail(409, { code: 'SAFETY_WARNINGS', message: `${addedWarnings[0].item}: ${addedWarnings[0].message} Cần bác sĩ chỉ định.`, warnings: addedWarnings });
+      services: notPrescribed(selected_services, apt.doctor_prescription?.services || apt.prescribed_services),
+      packages: notPrescribed(selected_packages, apt.doctor_prescription?.packages || apt.prescribed_packages),
+      medicines: addedMeds,
+      authorization,
+    });
+    const blocking = addedWarnings.filter((w) => w.severity === 'CONTRAINDICATED');
+    if (blocking.length) {
+      return fail(409, { code: 'SAFETY_WARNINGS', message: `${blocking[0].item}: ${blocking[0].message} Cần bác sĩ chỉ định.`, warnings: blocking });
+    }
+    if (addedWarnings.some((w) => w.code === 'NOT_SCREENED')) {
+      return fail(409, { code: 'NOT_SCREENED', message: 'Khách chưa được xác nhận sàng lọc an toàn hôm nay: hỏi khách và bấm "Xác nhận đã hỏi khách" trước khi thêm mục ngoài đơn bác sĩ' });
+    }
+    const cautions = addedWarnings.filter((w) => w.severity === 'CAUTION');
+    if (cautions.length && body.safety_ack !== true) {
+      return fail(409, { code: 'SAFETY_ACK', message: 'Mục thêm ngoài đơn bác sĩ có lưu ý thận trọng: tư vấn khách rồi tick "Đã tư vấn khách các lưu ý"', warnings: cautions });
     }
 
-    const invoice = await Invoice.findOne({ where: { appointment_id: id } });
     let bill;
     try {
       bill = await calculateCheckoutBill({ invoice, selected_services, selected_packages, selected_medicines });
@@ -1344,20 +1382,22 @@ const checkoutAppointment = async (req, res) => {
       throw err;
     }
 
-    // Kiểm tra lại voucher + ghi nhận khách đã dùng (trước khi thay đổi dữ liệu, mã sai thì dừng luôn)
+    // Bill chờ chuyển khoản: chỉ kiểm tra mã giảm giá (chưa ghi lượt dùng); chốt (tiền mặt / tiền đã về) mới ghi lượt dùng
+    const waitTransfer = payment_method === 'VIETQR' && !paid;
+    if (voucher_code && !body.voucher_proof_url) return fail(400, { message: 'Áp mã cho khách phải tải ảnh xác thực' });
     let discountAmount = 0;
     if (voucher_code) {
       try {
-        const redeemRes = await axios.post(`${GATEWAY_URL}/api/commerce/promotions/redeem`, {
+        const redeemRes = await axios.post(`${GATEWAY_URL}/api/commerce/promotions/${waitTransfer ? 'apply' : 'redeem'}`, {
           code: voucher_code,
           customer_id: apt.customer_id,
           order_value: bill.gross,
           scope_values: bill.scope_values,
           // Ảnh xác thực CSKH tải lên khi áp mã (VD lịch sử tư vấn chuyên gia của khách)
-          proof_url: req.body.voucher_proof_url,
+          proof_url: body.voucher_proof_url,
           channel: 'CLINIC',
           reference_id: apt.id
-        }, { headers: { 'Authorization': req.headers.authorization } });
+        }, { headers: { 'Authorization': authorization } });
         discountAmount = Number(redeemRes.data.data.discount_amount) || 0;
       } catch (err) {
         return fail(400, { message: err.response?.data?.message || 'Không áp dụng được mã giảm giá' });
@@ -1367,11 +1407,30 @@ const checkoutAppointment = async (req, res) => {
     const totalBill = Math.max(0, bill.gross - discountAmount);
     // Tiền cọc đã thu chính là phí khám → chỉ trừ 1 lần; cọc tư vấn chuyên gia cũng là tiền đã trả trước
     const amountDueNow = Math.max(0, totalBill - bill.deposit_paid - bill.consult_credit);
+    const billOut = { ...bill, discount_amount: discountAmount, total_bill: totalBill, amount_due_now: amountDueNow };
+
+    if (waitTransfer && amountDueNow > 0) {
+      if (!invoice) return fail(400, { message: 'Lịch này chưa có hóa đơn để chờ chuyển khoản, vui lòng thu tiền mặt' });
+      const code = checkoutCode(apt.id);
+      invoice.pending_checkout = {
+        selected_services, selected_packages, selected_medicines, voucher_code: voucher_code || null, voucher_proof_url: body.voucher_proof_url || null,
+        safety_ack: body.safety_ack === true, amount: amountDueNow, total: totalBill, code, cashier_id: user.id, cashier_role: user.role, created_at: new Date(),
+      };
+      invoice.changed('pending_checkout', true);
+      await invoice.save({ transaction: t });
+      await t.commit();
+      finished = true;
+      return { status: 202, body: { pending: true, message: `Chờ khách chuyển khoản ${amountDueNow.toLocaleString('vi-VN')}đ, nội dung HD ${code}`, transfer: { amount: amountDueNow, content: `HD ${code}`, code }, bill: billOut } };
+    }
+    // Tiền đã nhận ít hơn số phải thu (giá / mã giảm giá đổi sau khi lập bill) => không chốt, CSKH thu thêm hoặc lập lại bill
+    if (paid && amountDueNow > Number(paid.amount || 0)) {
+      return fail(409, { message: `Số tiền đã nhận ${Number(paid.amount || 0).toLocaleString('vi-VN')}đ ít hơn số cần thu ${amountDueNow.toLocaleString('vi-VN')}đ` });
+    }
 
     // Mỹ phẩm mua tại quầy: ghi thành đơn hàng của khách bên commerce (trừ kho trong cùng giao dịch),
     // để khách xem lại trong "Đơn hàng Mỹ phẩm" và đánh giá được sản phẩm
     if (selected_medicines.length > 0) {
-      const headers = { Authorization: req.headers.authorization };
+      const headers = { Authorization: authorization };
       const customersRes = await axios.get(`${GATEWAY_URL}/api/identity/users/customers`, { headers }).catch(() => null);
       const customer = (customersRes?.data?.data || []).find(u => u.id === apt.customer_id);
       // Đơn ghi theo hồ sơ người được khám (có thể là người thân), không theo chủ tài khoản
@@ -1381,9 +1440,10 @@ const checkoutAppointment = async (req, res) => {
           customer_id: apt.customer_id,
           appointment_id: apt.id,
           items: selected_medicines,
+          allowed_rx: doctorMeds,
           recipient_name: patientProfile?.full_name || customer?.Profile?.full_name,
           shipping_phone: patientProfile?.phone || customer?.Profile?.phone,
-          payment_method: payment_method || 'CASH'
+          payment_method
         }, { headers });
       } catch (err) {
         return fail(400, { message: err.response?.data?.message || 'Không ghi được đơn mỹ phẩm, vui lòng thử lại' });
@@ -1398,7 +1458,7 @@ const checkoutAppointment = async (req, res) => {
     let chosenTechnicianId = null;
     if (scheduledEmployeeIds.length > 0) {
         try {
-            const resUsers = await axios.get(`${GATEWAY_URL}/api/identity/users`, { headers: { 'Authorization': req.headers.authorization } });
+            const resUsers = await axios.get(`${GATEWAY_URL}/api/identity/users`, { headers: { 'Authorization': authorization } });
             const availableKTVs = resUsers.data.data.filter(u => u.role === 'TECHNICIAN' && scheduledEmployeeIds.includes(u.id));
 
             let minLoad = Infinity;
@@ -1427,15 +1487,18 @@ const checkoutAppointment = async (req, res) => {
         if (invoice) {
             invoice.total_amount = totalBill;
             invoice.payment_status = 'PAID';
-            invoice.payment_method = payment_method || 'CASH';
+            invoice.payment_method = payment_method;
             invoice.breakdown = {
               exam_fee: bill.exam_fee, services: bill.scope_values.SPA_SERVICE, packages: bill.scope_values.TREATMENT_PACKAGE,
               products: bill.scope_values.PRODUCT, discount: discountAmount, consult_credit: bill.consult_credit, total: totalBill,
               service_items: bill.service_items, package_items: bill.package_items, product_items: bill.product_items, checked_out_at: new Date(),
               // In phiếu thanh toán: ai chốt bill, mã khuyến mãi, tiền cọc đã trừ, số thu thêm
-              cashier_id: req.user.id, voucher_code: discountAmount > 0 ? String(voucher_code).trim().toUpperCase() : null,
-              deposit_paid: bill.deposit_paid, amount_due_now: amountDueNow,
+              cashier_id: user.id, voucher_code: discountAmount > 0 ? String(voucher_code).trim().toUpperCase() : null,
+              deposit_paid: bill.deposit_paid, amount_due_now: amountDueNow, payment_method,
             };
+            // Chuyển khoản: ghi cách xác nhận tiền về để quản lý đối soát; bill chờ (nếu có) đã xong
+            invoice.payment_check = paid && amountDueNow > 0 ? { ...paid, code: checkoutCode(apt.id), at: new Date() } : null;
+            invoice.pending_checkout = null;
             await invoice.save({ transaction: t });
 
             if (amountDueNow > 0) {
@@ -1443,7 +1506,7 @@ const checkoutAppointment = async (req, res) => {
                   invoice_id: invoice.id,
                   amount: amountDueNow,
                   transaction_type: 'INCOME',
-                  note: `Thu phần còn lại. Phí khám: ${bill.exam_fee}, Dịch vụ/SP: ${bill.items_total}, Giảm giá: ${discountAmount}, Đã cọc: ${bill.deposit_paid}, Cọc tư vấn: ${bill.consult_credit}`
+                  note: `Thu phần còn lại${payment_method === 'VIETQR' ? ` (chuyển khoản HD ${checkoutCode(apt.id)})` : ' (tiền mặt)'}. Phí khám: ${bill.exam_fee}, Dịch vụ/SP: ${bill.items_total}, Giảm giá: ${discountAmount}, Đã cọc: ${bill.deposit_paid}, Cọc tư vấn: ${bill.consult_credit}`
                }, { transaction: t });
             }
         }
@@ -1475,16 +1538,107 @@ const checkoutAppointment = async (req, res) => {
     await t.commit();
     finished = true;
     await apt.reload();
-
-    res.status(200).json({
-      message: 'Chốt Sale và Thanh toán thành công!',
-      data: apt,
-      bill: { ...bill, discount_amount: discountAmount, total_bill: totalBill, amount_due_now: amountDueNow }
-    });
+    return { status: 200, body: { message: 'Chốt Sale và Thanh toán thành công!', data: apt, bill: billOut } };
   } catch (error) {
     if (!finished) { finished = true; await t.rollback().catch(() => {}); }
-    res.status(500).json({ message: 'Lỗi khi lưu thanh toán', error: error.message });
+    return { status: 500, body: { message: 'Lỗi khi lưu thanh toán', error: error.message } };
   }
+};
+
+// [CSKH] PUT /appointments/:id/checkout — tiền mặt: chốt ngay; chuyển khoản: lưu bill chờ, trả nội dung chuyển khoản
+const checkoutAppointment = async (req, res) => {
+  const r = await runCheckout({ id: req.params.id, body: req.body, user: req.user, authorization: req.headers.authorization });
+  res.status(r.status).json(r.body);
+};
+
+const pendingInvoiceOf = async (aptId) => {
+  const invoice = await Invoice.findOne({ where: { appointment_id: aptId } });
+  return invoice?.pending_checkout ? invoice : null;
+};
+// Chốt bill đang chờ chuyển khoản bằng đúng các mục CSKH đã chọn lúc lập bill
+const finalizePending = async (invoice, paid) => {
+  const p = invoice.pending_checkout;
+  return runCheckout({ id: invoice.appointment_id, body: { ...p, payment_method: 'VIETQR' }, user: { id: p.cashier_id, role: p.cashier_role }, authorization: asCashier(p), paid });
+};
+
+// [CSKH] PUT /appointments/:id/checkout/cancel-transfer — khách đổi ý trả tiền mặt / sửa bill: bỏ bill chờ chuyển khoản
+const cancelPendingTransfer = async (req, res) => {
+  try {
+    const invoice = await pendingInvoiceOf(req.params.id);
+    if (!invoice) return res.status(400).json({ message: 'Không có bill chờ chuyển khoản' });
+    await invoice.update({ pending_checkout: null });
+    res.status(200).json({ message: 'Đã bỏ bill chờ chuyển khoản. Nếu khách đã chuyển tiền, khoản đó nằm ở Đối soát (tiền vào chưa xử lý) để hoàn hoặc gắn vào bill' });
+  } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+};
+
+// [CSKH] PUT /appointments/:id/checkout/confirm-transfer { tx_ids } | { bank_ref }
+// tx_ids: khoản tiền vào ngân hàng đã báo nhưng không tự khớp (khách ghi sai nội dung / chuyển 2 lần) => gắn vào bill, đã có tiền thật
+// bank_ref: ngân hàng chưa báo (SePay lỗi, chuyển từ ví) => chốt theo xác nhận của CSKH, khoản thu chờ quản lý đối chiếu sao kê
+const confirmPendingTransfer = async (req, res) => {
+  try {
+    const invoice = await pendingInvoiceOf(req.params.id);
+    if (!invoice) return res.status(400).json({ message: 'Không có bill chờ chuyển khoản' });
+    const p = invoice.pending_checkout;
+    const txIds = Array.isArray(req.body.tx_ids) ? [...new Set(req.body.tx_ids)].slice(0, 3) : [];
+    let paid; let txs = [];
+    if (txIds.length) {
+      txs = await BankTransaction.findAll({ where: { id: txIds, status: { [Op.in]: ['UNMATCHED', 'PARTIAL'] }, code_type: { [Op.ne]: 'REFUND_OUT' } } });
+      if (txs.length !== txIds.length) return res.status(400).json({ message: 'Giao dịch không còn chờ xử lý hoặc không phải tiền vào' });
+      const sum = txs.reduce((s, x) => s + Number(x.amount), 0);
+      if (sum < Number(p.amount)) return res.status(400).json({ message: `Tổng giao dịch ${sum.toLocaleString('vi-VN')}đ ít hơn số cần thu ${Number(p.amount).toLocaleString('vi-VN')}đ` });
+      paid = { method: 'BANK', status: 'VERIFIED', amount: sum, tx_ids: txs.map((x) => x.id), by: req.user.id };
+    } else {
+      const ref = String(req.body.bank_ref || '').trim();
+      if (ref.length < 4 || ref.length > 50) return res.status(400).json({ message: 'Chọn giao dịch ngân hàng của khách, hoặc nhập mã giao dịch (4 - 50 ký tự) nếu ngân hàng chưa báo' });
+      paid = { method: 'MANUAL', status: 'WAITING', amount: Number(p.amount), bank_ref: ref, by: req.user.id };
+    }
+    const r = await finalizePending(invoice, paid);
+    if (r.status === 200 && txs.length) {
+      const due = Number(r.body.bill.amount_due_now);
+      const excess = paid.amount - due;
+      for (const [i, tx] of txs.entries()) {
+        const last = i === txs.length - 1;
+        await tx.update({
+          code_type: 'CHECKOUT', code: p.code.toLowerCase(), matched_id: invoice.appointment_id,
+          status: last && excess > 0 ? 'OVERPAID' : 'MATCHED', reason: last && excess > 0 ? `Chuyển thừa ${excess.toLocaleString('vi-VN')}đ, cần hoàn phần dư` : `CSKH gắn vào bill khám HD ${p.code}`,
+          resolved_by: req.user.id, resolved_at: new Date(),
+        });
+      }
+    }
+    res.status(r.status).json(r.status === 200 ? { ...r.body, message: paid.method === 'MANUAL' ? 'Đã chốt bill. Khoản thu chờ quản lý đối chiếu sao kê' : 'Đã chốt bill theo giao dịch ngân hàng' } : r.body);
+  } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+};
+
+// [WEBHOOK] Tiền về có nội dung "HD xxxxxx": tự chốt bill đang chờ; bill đã chốt theo xác nhận tay thì đánh dấu đã khớp sao kê
+const handleCheckoutTransfer = async (content, amount, externalId) => {
+  const m = String(content || '').match(/(?<![a-z0-9])HD\s?([a-z0-9]{6})/i);
+  if (!m) return null;
+  const code = m[1].toUpperCase();
+  const base = { code_type: 'CHECKOUT', code: code.toLowerCase() };
+  const pending = (await Invoice.findAll({ where: { pending_checkout: { [Op.ne]: null } } })).filter((i) => i.pending_checkout?.code === code);
+  if (!pending.length) {
+    // CSKH đã chốt theo xác nhận tay, giờ ngân hàng mới báo: khớp đúng số tiền => quản lý khỏi phải đối chiếu
+    const manual = (await Invoice.findAll({ where: sequelize.where(sequelize.literal(`payment_check->>'status'`), 'WAITING') }))
+      .filter((i) => i.payment_check?.code === code && Number(i.payment_check.amount) === amount);
+    if (manual.length === 1) {
+      await manual[0].update({ payment_check: { ...manual[0].payment_check, status: 'VERIFIED', verified_by_bank: true, external_id: externalId || null, reviewed_at: new Date() } });
+      return { ...base, status: 'MATCHED', matched_id: manual[0].appointment_id, reason: 'Khớp khoản CSKH đã xác nhận tay' };
+    }
+    return { ...base, status: 'UNMATCHED', reason: 'Không có bill khám nào chờ chuyển khoản với mã này' };
+  }
+  if (pending.length > 1) return { ...base, status: 'UNMATCHED', reason: 'Mã trùng nhiều bill, cần CSKH gắn tay' };
+  const invoice = pending[0];
+  const p = invoice.pending_checkout;
+  if (amount < Number(p.amount)) return { ...base, status: 'PARTIAL', matched_id: invoice.appointment_id, reason: `Chuyển thiếu: bill cần ${Number(p.amount).toLocaleString('vi-VN')}đ` };
+  const r = await finalizePending(invoice, { method: 'BANK', status: 'VERIFIED', amount, external_id: externalId || null });
+  if (r.status !== 200) {
+    // Tiền đã về nhưng chưa chốt được (VD hết hàng, giá đổi): bill vẫn chờ, CSKH sửa bill rồi gắn giao dịch này
+    return { ...base, status: 'UNMATCHED', matched_id: invoice.appointment_id, reason: `Tiền đã về cho bill HD ${code} nhưng chưa chốt được: ${r.body.message}. CSKH sửa bill rồi gắn giao dịch này` };
+  }
+  const excess = amount - Number(r.body.bill.amount_due_now);
+  return excess > 0
+    ? { ...base, status: 'OVERPAID', matched_id: invoice.appointment_id, reason: `Chuyển thừa ${excess.toLocaleString('vi-VN')}đ, cần hoàn phần dư` }
+    : { ...base, status: 'MATCHED', matched_id: invoice.appointment_id };
 };
 
 const getAppointmentsByPatient = async (req, res) => {
@@ -1512,6 +1666,6 @@ module.exports = {
   getMyReminders, 
   getMyTodayAppointments, getMyHistory, getTakenSlots, getDepositQuote, createAppointment, checkPaymentStatus, confirmPayment, sepayWebhook,
   getConsultantQueues, rescheduleAppointment, preCheckAppointment, finishExam, scanCounterImages, getCustomerUpcoming, attachChatImages, getAllAppointments, updateAppointment, cancelAppointment,
-  getAvailableDoctors, getAvailableSlots, checkoutAppointment, getAppointmentsByPatient,
+  getAvailableDoctors, getAvailableSlots, checkoutAppointment, cancelPendingTransfer, confirmPendingTransfer, getAppointmentsByPatient,
   abandonUnpaidAppointment, releaseExpiredHolds, getPendingDepositRefunds, confirmDepositRefund
 };

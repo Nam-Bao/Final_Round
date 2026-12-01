@@ -21,6 +21,8 @@ const chatLimiter = rateLimit({
 
 // Endpoint: POST /api/ai/analyze
 router.post('/analyze', optionalAuth, analysisQuota, aiAnalysisController.analyzeFace);
+// Kiểm tra ảnh ngay khi tải vào ô (chất lượng, đúng ô Chính diện / Má trái / Má phải); không tính lượt
+router.post('/photo-check', optionalAuth, aiAnalysisController.photoCheck);
 // Lịch sử soi da + bác sĩ xác nhận / hiệu chỉnh kết quả AI
 const staffRoles = authorizeRoles('DOCTOR', 'CONSULTANT', 'GEN_MANAGER', 'ADMIN');
 router.get('/analyses/mine', verifyToken, authorizeRoles('CUSTOMER'), analysisReview.listMine);

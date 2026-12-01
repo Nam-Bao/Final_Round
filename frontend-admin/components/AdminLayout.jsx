@@ -303,6 +303,7 @@ function AdminLayoutInner() {
         { key: '/reports', icon: <LineChartOutlined />, label: 'Báo cáo doanh thu' },
         { key: '/bank-transactions', icon: <DollarOutlined />, label: 'Đối soát & hoàn tiền' },
         { key: '/points-report', icon: <WalletOutlined />, label: 'Điểm GlowSkin' },
+        { key: '/returns-report', icon: <RollbackOutlined />, label: 'Hoàn / trả hàng' },
       ]],
       ['Hệ thống', <SettingOutlined />, [
         { key: '/users', icon: <UserOutlined />, label: 'Quản lý người dùng' },
@@ -314,6 +315,7 @@ function AdminLayoutInner() {
         { key: '/inventory', icon: <AppstoreOutlined />, label: 'Kho & Sản phẩm' },
         { key: '/materials', icon: <ExperimentOutlined />, label: 'Vật tư & Định mức' },
         { key: '/purchasing', icon: <ShoppingCartOutlined />, label: 'Nhập hàng & Kiểm kho' },
+        { key: '/returns', icon: <RollbackOutlined />, label: 'Hàng khách trả (kiểm tra, hàng lỗi)' },
       ]],
       ['Website', <GlobalOutlined />, [{ key: '/content', icon: <GlobalOutlined />, label: 'Quản lý trang' }]],
     ],
@@ -322,6 +324,7 @@ function AdminLayoutInner() {
         { key: '/reports', icon: <LineChartOutlined />, label: 'Báo cáo doanh thu' },
         { key: '/bank-transactions', icon: <DollarOutlined />, label: 'Đối soát & hoàn tiền' },
         { key: '/points-report', icon: <WalletOutlined />, label: 'Điểm GlowSkin' },
+        { key: '/returns-report', icon: <RollbackOutlined />, label: 'Hoàn / trả hàng' },
       ]],
       ['Nhân sự', <TeamOutlined />, [
         { key: '/schedule', icon: <ScheduleOutlined />, label: 'Lịch làm việc' },
@@ -343,6 +346,7 @@ function AdminLayoutInner() {
         { key: '/inventory', icon: <AppstoreOutlined />, label: 'Kho & Sản phẩm' },
         { key: '/materials', icon: <ExperimentOutlined />, label: 'Vật tư & Định mức' },
         { key: '/purchasing', icon: <ShoppingCartOutlined />, label: 'Nhập hàng & Kiểm kho' },
+        { key: '/returns', icon: <RollbackOutlined />, label: 'Hàng khách trả (kiểm tra, hàng lỗi)' },
       ]],
       ['Marketing & Website', <NotificationOutlined />, [
         { key: '/promotions', icon: <PercentageOutlined />, label: 'Mã khuyến mãi' },
@@ -380,7 +384,10 @@ function AdminLayoutInner() {
       ['Cá nhân', <IdcardOutlined />, personal],
     ],
     TECHNICIAN: [
-      ['Chuyên môn', <MedicineBoxOutlined />, [{ key: '/technician-workspace', icon: <PlayCircleOutlined />, label: 'Không gian kỹ thuật' }]],
+      ['Chuyên môn', <MedicineBoxOutlined />, [
+        { key: '/technician-workspace', icon: <PlayCircleOutlined />, label: 'Không gian kỹ thuật' },
+        { key: '/materials', icon: <ExperimentOutlined />, label: 'Kiểm vật tư' },
+      ]],
       ['Cá nhân', <IdcardOutlined />, personal],
     ],
   };

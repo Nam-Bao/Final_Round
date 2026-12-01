@@ -1,19 +1,10 @@
 @startuml usecase-tong-quat
-' Sơ đồ use case tổng quát hệ thống GlowSkin O2O, cập nhật theo hệ thống hiện tại
+' Sơ đồ use case tổng quát GlowSkin O2O (cập nhật 27/11/2026: AI, điểm GlowSkin, PDF, nhập hàng, kiểm kho).
+' Ảnh usecase-tong-quat.png được vẽ cùng nội dung.
 left to right direction
 skinparam shadowing false
 skinparam defaultFontName Arial
-skinparam defaultFontSize 13
 skinparam actorStyle awesome
-skinparam usecase {
-  BackgroundColor #FFFFFF
-  BorderColor #0F766E
-  ArrowColor #555555
-}
-skinparam rectangle {
-  BackgroundColor #E6F4F1
-  BorderColor #0F766E
-}
 
 actor "Khách vãng lai" as Guest
 actor "Khách hàng" as Customer
@@ -25,7 +16,6 @@ actor "Nhân viên bán hàng" as Sales
 actor "Chuyên gia" as Expert
 actor "Quản lý chung" as Manager
 actor "Quản trị viên" as Admin
-
 Customer -|> Guest
 Doctor -|> Staff
 CSKH -|> Staff
@@ -33,208 +23,184 @@ Tech -|> Staff
 Sales -|> Staff
 
 rectangle "Hệ thống chăm sóc và khám da liễu O2O" {
-
-  usecase "Đăng nhập" as UC_Login
-
-  ' ===== Khách vãng lai =====
-  usecase "Xem tin tức, sự kiện,\nthông tin phòng khám" as G1
-  usecase "Tìm kiếm" as G2
-  usecase "Đăng ký tài khoản" as G3
-  usecase "Xem sản phẩm, dịch vụ,\ngói liệu trình" as G4
-  usecase "Xem đội ngũ bác sĩ\nvà đánh giá" as G5
-  usecase "Xem khuyến mãi" as G6
-
-  ' ===== Khách hàng =====
-  usecase "Sàng lọc da bằng AI" as C1
-  usecase "Đặt lịch khám bác sĩ" as C2
-  usecase "Thanh toán\n(VietQR)" as C3
-  usecase "Khám bệnh" as C4
-  usecase "Khám trực tiếp" as C4a
-  usecase "Khám trực tuyến\n(video call)" as C4b
-  usecase "Đặt lịch tư vấn\nchuyên gia" as C5
-  usecase "Quản lý lịch khám" as C6
-  usecase "Hủy lịch" as C6a
-  usecase "Đổi lịch" as C6b
-  usecase "Quản lý hồ sơ\nngười khám hộ" as C7
-  usecase "Xem lịch sử\nvà kết quả khám" as C8
-  usecase "Theo dõi gói liệu trình" as C9
-  usecase "Đặt / hủy buổi trị liệu" as C9a
-  usecase "Mua sản phẩm" as C10
-  usecase "Áp dụng mã khuyến mãi" as C10a
-  usecase "Quản lý đơn hàng" as C11
-  usecase "Hủy đơn hàng" as C11a
-  usecase "Yêu cầu hoàn / trả hàng" as C11b
-  usecase "Đánh giá bác sĩ,\ndịch vụ, sản phẩm" as C12
-  usecase "Chat với AI / CSKH" as C13
-  usecase "Lưu mã khuyến mãi" as C14
-  usecase "Quản lý thông tin\ncá nhân" as C15
-
-  ' ===== Nhân viên (chung) =====
-  usecase "Xem lịch làm việc" as S1
-  usecase "Gửi đơn xin nghỉ / đổi ca" as S2
-  usecase "Chấm công" as S3
-  usecase "Xem phiếu lương" as S4
-  usecase "Xem thông tin cá nhân" as S5
-
-  ' ===== Bác sĩ =====
-  usecase "Quản lý hàng chờ khám" as D1
-  usecase "Xem hồ sơ và kết quả\nsoi da của khách" as D2
-  usecase "Chẩn đoán, ghi bệnh án,\nhẹn tái khám" as D3
-  usecase "Kê đơn và chỉ định\nliệu trình" as D4
-  usecase "Kiểm tra cảnh báo\nchống chỉ định" as D4a
-  usecase "Viết bài gửi duyệt" as D5
-
-  ' ===== Chăm sóc khách hàng =====
-  usecase "Tiếp nhận khách\nđặt lịch hôm nay" as K1
-  usecase "Tiếp nhận khách đến thẳng\n(danh sách chờ)" as K2
-  usecase "Quản lý lịch hẹn\ncủa khách" as K3
-  usecase "Hoàn cọc cho khách" as K3a
-  usecase "Gọi chăm sóc khách\n(nhắc lịch, tái khám, thăm hỏi)" as K4
-  usecase "Quản lý hồ sơ khách hàng" as K5
-  usecase "Thu tiền và chốt hóa đơn" as K6
-  usecase "Đối soát tiền vào" as K7
-  usecase "Tư vấn khách hàng\nqua chat" as K8
-  usecase "Quản lý lịch tư vấn\nchuyên gia" as K9
-
-  ' ===== Kỹ thuật viên =====
-  usecase "Xem danh sách khách\nlàm dịch vụ" as T1
-  usecase "Thực hiện và hoàn thành\nbuổi dịch vụ" as T2
-  usecase "Cập nhật ảnh da\nsau dịch vụ" as T2a
-  usecase "Ghi nhận vật tư đã dùng" as T2b
-
-  ' ===== Nhân viên bán hàng =====
-  usecase "Xử lý đơn hàng\n(duyệt, đóng gói, gửi GHN)" as B1
-  usecase "Hủy đơn và hoàn tiền" as B1a
-  usecase "Xử lý hoàn / trả hàng" as B2
-
-  ' ===== Chuyên gia =====
-  usecase "Tư vấn trực tuyến\nqua video" as E1
-  usecase "Gửi kết quả tư vấn" as E2
-  usecase "Xem lịch tư vấn\nvà thù lao" as E3
-
-  ' ===== Quản lý chung =====
-  usecase "Xem tổng quan\nvà báo cáo doanh thu" as M1
-  usecase "Phân công lịch làm việc" as M2
-  usecase "Duyệt đơn xin nghỉ / đổi ca" as M2a
-  usecase "Quản lý chấm công" as M3
-  usecase "Quản lý hồ sơ nhân sự" as M4
-  usecase "Tính lương và chi trả" as M5
-  usecase "Quản lý dịch vụ\nvà gói liệu trình" as M6
-  usecase "Quản lý tư vấn chuyên gia" as M7
-  usecase "Quản lý kho và sản phẩm" as M8
-  usecase "Quản lý vật tư\nvà định mức" as M9
-  usecase "Duyệt đề xuất nhập hàng" as M9a
-  usecase "Quản lý khuyến mãi" as M10
-  usecase "Quản lý trang\n(bài viết, banner, popup,\nthông tin phòng khám)" as M11
-  usecase "Duyệt bài viết bác sĩ" as M11a
-
-  ' ===== Quản trị viên =====
-  usecase "Quản lý người dùng" as A1
-  usecase "Quản lý thông tin trang" as A2
+  usecase "Xem tin tức, thông tin phòng khám" as g1
+  usecase "Tìm kiếm" as g2
+  usecase "Đăng ký tài khoản" as g3
+  usecase "Xem sản phẩm, dịch vụ, gói liệu trình" as g4
+  usecase "Xem đội ngũ bác sĩ, đánh giá" as g5
+  usecase "Xem khuyến mãi" as g6
+  usecase "Sàng lọc da bằng AI (giới hạn lượt)" as g7
+  usecase "Hỏi chatbot AI (có trích nguồn)" as g8
+  usecase "Đăng nhập" as c0
+  usecase "Đặt lịch khám bác sĩ" as c1
+  usecase "Thanh toán (VietQR)" as c2
+  usecase "Dùng điểm GlowSkin" as c3
+  usecase "Hủy / đổi lịch" as c7
+  usecase "Quản lý lịch khám" as c6
+  usecase "Đặt lịch tư vấn chuyên gia" as c4
+  usecase "Mua mỹ phẩm" as c12
+  usecase "Khám trực tiếp / trực tuyến" as c5
+  usecase "Xem kết quả khám, sổ lịch khám" as c8
+  usecase "Tải phiếu thanh toán PDF" as c9
+  usecase "Theo dõi gói liệu trình" as c10
+  usecase "Tự hủy đơn, hoàn trả / đổi hàng" as c14
+  usecase "Quản lý đơn hàng" as c13
+  usecase "Tải hóa đơn PDF" as c15
+  usecase "Quản lý hồ sơ người khám hộ" as c11
+  usecase "Cho chatbot xem dữ liệu riêng (đồng ý / thu hồi)" as c16
+  usecase "Chat với CSKH" as c17
+  usecase "Đánh giá dịch vụ, sản phẩm" as c18
+  usecase "Quản lý thông tin cá nhân, điểm" as c19
+  usecase "Đăng nhập" as s0
+  usecase "Xem lịch làm việc" as s1
+  usecase "Gửi đơn nghỉ / đổi ca / về sớm" as s2
+  usecase "Chấm công QR + khuôn mặt, giải trình" as s3
+  usecase "Xem phiếu lương" as s4
+  usecase "Hỏi quy trình nội bộ (AI)" as s5
+  usecase "Quản lý hàng chờ khám" as d1
+  usecase "Xem sổ y bạ" as d2
+  usecase "Tóm tắt hồ sơ bằng AI" as d3
+  usecase "Xác nhận soi da AI" as d6
+  usecase "Chẩn đoán, kê đơn, chỉ định liệu trình" as d4
+  usecase "Kiểm tra chống chỉ định, AI rà soát đơn" as d5
+  usecase "Xem xét / đề xuất quy tắc an toàn" as d7
+  usecase "Viết bài gửi duyệt" as d8
+  usecase "Tiếp nhận khách (hẹn, đến thẳng)" as k1
+  usecase "Sàng lọc an toàn, ghi đồng ý AI" as k2
+  usecase "Quản lý lịch hẹn, hoàn cọc" as k3
+  usecase "Gọi chăm sóc khách" as k4
+  usecase "Thu tiền, chốt hóa đơn" as k5
+  usecase "Đối soát tiền vào, ghi hoàn tiền" as k6
+  usecase "Tư vấn khách qua chat" as k7
+  usecase "Nháp trả lời bằng AI" as k8
+  usecase "Quản lý lịch tư vấn chuyên gia" as k9
+  usecase "Quản lý hồ sơ khách hàng" as k10
+  usecase "Xem khách làm dịch vụ" as t1
+  usecase "Thực hiện buổi dịch vụ" as t2
+  usecase "Ghi vật tư, ảnh sau buổi" as t3
+  usecase "Đề xuất nhập vật tư" as t4
+  usecase "Xử lý đơn hàng (duyệt, GHN)" as b1
+  usecase "Hủy đơn, hoàn tiền / hoàn điểm" as b2
+  usecase "Xử lý hoàn trả, đổi hàng" as b3
+  usecase "Đề xuất nhập mỹ phẩm" as b8
+  usecase "Bán tại quầy có sàng lọc an toàn" as b4
+  usecase "Gợi ý sản phẩm bằng AI" as b5
+  usecase "Nhận hàng nhập, lập biên bản" as b6
+  usecase "Kiểm kho mỹ phẩm hàng tuần" as b7
+  usecase "Đăng nhập" as e0
+  usecase "Tư vấn trực tuyến qua video" as e1
+  usecase "Gửi kết quả tư vấn" as e2
+  usecase "Xem lịch tư vấn, thù lao" as e3
+  usecase "Đăng nhập" as m0
+  usecase "Xem tổng quan, báo cáo doanh thu / điểm" as m1
+  usecase "Phân ca, duyệt đơn nghỉ" as m2
+  usecase "Quản lý chấm công, duyệt giải trình" as m3
+  usecase "Tính lương, chi trả" as m4
+  usecase "Quản lý hồ sơ nhân sự" as m5
+  usecase "Quản lý dịch vụ, gói, tư vấn chuyên gia" as m6
+  usecase "Quản lý kho, sản phẩm, vật tư, lô" as m7
+  usecase "Duyệt đề xuất nhập hàng" as m8
+  usecase "Đặt hàng nhà cung cấp (email + PDF)" as m9
+  usecase "Quản lý nhà cung cấp" as m10
+  usecase "Kiểm tra biên bản nhận hàng, kiểm kho" as m11
+  usecase "Quản lý khuyến mãi, mã nội bộ" as m12
+  usecase "Quản lý trang, kho kiến thức AI" as m13
+  usecase "Soạn, duyệt quy tắc an toàn" as m14
+  usecase "Đối chiếu hoàn tiền" as m15
+  usecase "Đăng nhập" as a0
+  usecase "Quản lý người dùng, phân quyền" as a1
+  usecase "Quản lý thông tin trang" as a2
+  usecase "Xem lịch sử email, gửi lại" as a3
 }
 
-' Khách vãng lai
-Guest --> G1
-Guest --> G2
-Guest --> G3
-Guest --> G4
-Guest --> G5
-Guest --> G6
-
-' Khách hàng
-Customer --> UC_Login
-Customer --> C1
-Customer --> C2
-Customer --> C4
-Customer --> C5
-Customer --> C6
-Customer --> C7
-Customer --> C8
-Customer --> C9
-Customer --> C10
-Customer --> C11
-Customer --> C12
-Customer --> C13
-Customer --> C14
-Customer --> C15
-C2 ..> C3 : <<include>>
-C5 ..> C3 : <<include>>
-C10 ..> C3 : <<include>>
-C4a -|> C4
-C4b -|> C4
-C6a ..> C6 : <<extend>>
-C6b ..> C6 : <<extend>>
-C9a ..> C9 : <<extend>>
-C10a ..> C10 : <<extend>>
-C11a ..> C11 : <<extend>>
-C11b ..> C11 : <<extend>>
-
-' Nhân viên
-Staff --> UC_Login
-Staff --> S1
-Staff --> S2
-Staff --> S3
-Staff --> S4
-Staff --> S5
-
-' Bác sĩ
-C4 <-- Doctor
-Doctor --> D1
-Doctor --> D2
-Doctor --> D3
-Doctor --> D4
-Doctor --> D5
-D4 ..> D4a : <<include>>
-
-' Chăm sóc khách hàng
-CSKH --> K1
-CSKH --> K2
-CSKH --> K3
-CSKH --> K4
-CSKH --> K5
-CSKH --> K6
-CSKH --> K7
-CSKH --> K8
-CSKH --> K9
-K3a ..> K3 : <<extend>>
-
-' Kỹ thuật viên
-Tech --> T1
-Tech --> T2
-T2 ..> T2a : <<include>>
-T2 ..> T2b : <<include>>
-
-' Nhân viên bán hàng
-Sales --> B1
-Sales --> B2
-B1a ..> B1 : <<extend>>
-
-' Chuyên gia
-Expert --> UC_Login
-Expert --> E1
-Expert --> E2
-Expert --> E3
-
-' Quản lý chung
-Manager --> UC_Login
-Manager --> M1
-Manager --> K7
-Manager --> M2
-Manager --> M3
-Manager --> M4
-Manager --> M5
-Manager --> M6
-Manager --> M7
-Manager --> M8
-Manager --> M9
-Manager --> M10
-Manager --> M11
-M2a ..> M2 : <<extend>>
-M9a ..> M9 : <<extend>>
-M11a ..> M11 : <<extend>>
-
-' Quản trị viên: giữ 2 use case, đang cân nhắc gộp vào Quản lý chung
-Admin --> UC_Login
-Admin --> A1
-Admin --> A2
+Guest --> g1
+Guest --> g2
+Guest --> g3
+Guest --> g4
+Guest --> g5
+Guest --> g6
+Guest --> g7
+Guest --> g8
+Customer --> c0
+Customer --> c1
+c1 ..> c2 : <<include>>
+c3 ..> c2 : <<extend>>
+c7 ..> c6 : <<extend>>
+Customer --> c6
+Customer --> c4
+c4 ..> c2 : <<include>>
+Customer --> c12
+c12 ..> c2 : <<include>>
+Customer --> c5
+Customer --> c8
+c9 ..> c8 : <<extend>>
+Customer --> c10
+c14 ..> c13 : <<extend>>
+Customer --> c13
+c15 ..> c13 : <<extend>>
+Customer --> c11
+Customer --> c16
+Customer --> c17
+Customer --> c18
+Customer --> c19
+Staff --> s0
+Staff --> s1
+Staff --> s2
+Staff --> s3
+Staff --> s4
+Staff --> s5
+Doctor --> d1
+Doctor --> d2
+d3 ..> d2 : <<extend>>
+Doctor --> d6
+Doctor --> d4
+d4 ..> d5 : <<include>>
+Doctor --> d7
+Doctor --> d8
+CSKH --> k1
+CSKH --> k2
+CSKH --> k3
+CSKH --> k4
+CSKH --> k5
+CSKH --> k6
+CSKH --> k7
+k8 ..> k7 : <<extend>>
+CSKH --> k9
+CSKH --> k10
+Tech --> t1
+Tech --> t2
+t2 ..> t3 : <<include>>
+Tech --> t4
+Sales --> b1
+b2 ..> b1 : <<extend>>
+Sales --> b3
+Sales --> b8
+Sales --> b4
+b5 ..> b4 : <<extend>>
+Sales --> b6
+Sales --> b7
+Expert --> e0
+Expert --> e1
+Expert --> e2
+Expert --> e3
+Manager --> m0
+Manager --> m1
+Manager --> m2
+Manager --> m3
+Manager --> m4
+Manager --> m5
+Manager --> m6
+Manager --> m7
+Manager --> m8
+Manager --> m9
+m9 ..> m10 : <<include>>
+Manager --> m11
+Manager --> m12
+Manager --> m13
+Manager --> m14
+Manager --> m15
+Admin --> a0
+Admin --> a1
+Admin --> a2
+Admin --> a3
 @enduml

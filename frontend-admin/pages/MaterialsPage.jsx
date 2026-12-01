@@ -7,6 +7,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useLiveRefresh } from '../components/Notifications';
 import { API_BASE } from '../config';
 import RequestsTab from '../components/purchasing/RequestsTab';
+import StockCountTab from '../components/purchasing/StockCountTab';
+import { role as currentRole, isManagerRole } from '../components/purchasing/common';
 
 const API = `${API_BASE}/api`;
 const authConfig = () => ({ headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` } });
@@ -301,6 +303,8 @@ function UsageTab() {
 }
 
 export default function MaterialsPage() {
+  // KTV chỉ vào để kiểm vật tư hàng tháng
+  const manager = isManagerRole(currentRole());
   const [materials, setMaterials] = useState([]);
   const [demandAvailable, setDemandAvailable] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
@@ -312,11 +316,19 @@ export default function MaterialsPage() {
       setReloadKey((k) => k + 1);
     } catch (e) { message.error(e.response?.data?.message || 'Không tải được vật tư'); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { if (manager) load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const alertCount = useMemo(() => materials.filter((m) => m.status !== 'OK').length, [materials]);
   // Mở thẳng tab qua URL (vd từ trang Tổng quan: /materials?tab=purchase)
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get('tab') || 'stock';
+  const activeTab = manager ? (searchParams.get('tab') || 'stock') : 'count';
+  if (!manager) {
+    return (
+      <div className="bg-white p-6 rounded-lg shadow-sm">
+        <h2 className="text-xl font-bold mb-4">Kiểm vật tư hàng tháng</h2>
+        <StockCountTab kind="MATERIAL" />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white p-6 rounded-lg shadow-sm">
@@ -329,6 +341,7 @@ export default function MaterialsPage() {
         { key: 'norms', label: 'Định mức theo dịch vụ', children: <NormsTab materials={materials} /> },
         { key: 'usage', label: 'Lịch sử xuất & Thống kê', children: <UsageTab /> },
         { key: 'purchase', label: 'Đề xuất nhập hàng', children: <RequestsTab productType="MATERIAL" /> },
+        { key: 'count', label: 'Kiểm vật tư tháng', children: <StockCountTab kind="MATERIAL" /> },
       ]} />
     </div>
   );

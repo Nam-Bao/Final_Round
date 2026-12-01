@@ -1,5 +1,7 @@
 const { validateClaimInput, sendRefundClaim } = require('../utils/refundClaim');
 const { sequelize, Cart, CartItem, Product, ProductDetail, Order, OrderDetail, UserAddress, Promotion, SavedPromotion, PromotionUsage, OrderReturn } = require('../models');
+// Ghi chú nội bộ của yêu cầu hoàn trả không gửi cho khách
+const INTERNAL_RETURN_FIELDS = ['inspect_note', 'inspect_images', 'review_reasons', 'review_note', 'reviewed_by', 'inspected_by', 'refund_requested_by', 'refunded_by', 'handled_by', 'pickup_fee', 'defect_action', 'defect_note', 'defect_by', 'defect_at'];
 const { handleReturnWebhook } = require('./return.controller');
 const { Op } = require('sequelize');
 const { evaluatePromotion, redeemPromotion, requireProof } = require('../utils/promotionRules');
@@ -391,7 +393,9 @@ exports.updateOrderStatus = async (req, res) => {
 
         if (ghnRes.data && ghnRes.data.code === 200) {
           const trackingCode = ghnRes.data.data.order_code;
-          await order.update({ status, tracking_code: trackingCode });
+          // Phí GHN thu shop (để báo cáo chi phí giao hàng, nhất là đơn giao hàng đổi)
+          const ghnFee = Math.round(Number(ghnRes.data.data.total_fee));
+          await order.update({ status, tracking_code: trackingCode, ghn_fee: Number.isFinite(ghnFee) ? ghnFee : null });
           orderMail.orderShipping(order);
 
           return res.status(200).json({
@@ -749,8 +753,13 @@ exports.createCounterOrder = async(req, res) => {
             return res.status(200).json({ success: true, data: existing, duplicated: true });
         }
 
-        const products = await Product.findAll({ where: { id: productIds }, transaction: t });
+        const products = await Product.findAll({ where: { id: productIds }, include: [{ model: ProductDetail, attributes: ['is_prescription'] }], transaction: t });
         if (products.length !== productIds.length) throw new Error('Có sản phẩm không tồn tại');
+        // Thuốc kê đơn chỉ bán khi bác sĩ kê trong lần khám này (booking gửi danh sách bác sĩ kê); CSKH không tự thêm
+        if (Array.isArray(req.body.allowed_rx)) {
+            const rx = products.find((p) => p.ProductDetail?.is_prescription && !req.body.allowed_rx.includes(p.id));
+            if (rx) { await t.rollback(); return res.status(400).json({ success: false, message: `${rx.name} là thuốc kê đơn, chỉ bán khi bác sĩ kê trong lần khám này` }); }
+        }
 
         let total_amount = 0;
         const allocations = {};
@@ -958,7 +967,7 @@ exports.getCustomerOrders = async(req, res) => {
             include: [{
                 model: OrderDetail,
                 include: [{ model: Product, attributes: ['id', 'name', 'price', 'image_url'] }]
-            }, { model: OrderReturn }],
+            }, { model: OrderReturn, attributes: { exclude: INTERNAL_RETURN_FIELDS } }],
             order: [
                 ['createdAt', 'DESC']
             ]

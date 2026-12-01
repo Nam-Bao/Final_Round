@@ -26,6 +26,11 @@ Quy trình của quản lý chung.
 - Sửa quy tắc đang áp dụng tạo phiên bản mới; bản cũ vẫn áp dụng tới khi bản mới được duyệt. Admin không tham gia duyệt.
 - Hoạt chất mới có tên khác (vd retinal, retinaldehyde là dẫn xuất retinol): thêm vào từ khóa của đối tượng để bảng quy tắc nhận ra.
 
+## Hàng khách trả (hoàn / trả hàng)
+- Kho hàng → Hàng khách trả. Yêu cầu "Chờ quản lý kiểm tra" khi NVBH đánh giá Không đạt, hàng lỗi không nhập lại kho, hoặc khách trả lại đơn giao hàng đổi (hoàn lần 2). Mở yêu cầu → Kiểm tra thực tế: xem ảnh, nhận xét của NVBH và hàng trong kho, tick đã kiểm tra, chọn Đạt (có nhập lại kho hay không) hoặc Không đạt (ghi lý do báo khách), ghi nhận xét ít nhất 10 ký tự. Người kiểm hàng không tự duyệt.
+- Tab Hàng lỗi chờ xử lý: hàng khách trả bị lỗi không nhập lại kho, có lô và nhà cung cấp, giá nhập để đòi nhà cung cấp; chọn Hủy hàng hoặc Trả nhà cung cấp, ghi rõ cách xử lý. Hàng không đạt khách không đến lấy quá 30 ngày thì chỉ được hủy.
+- Báo cáo → Hoàn / trả hàng: từng yêu cầu (lý do, hàng trả, lô / nhà cung cấp, hàng thay thế, tiền hoàn, ship lấy hàng, ship giao đổi, giá vốn hàng lỗi), chi phí phát sinh, tổng hợp theo lý do, theo sản phẩm (tỷ lệ lỗi trên số bán), theo nhà cung cấp; xuất Excel (CSV).
+
 ## Đối chiếu hoàn tiền
 - Đối soát & hoàn tiền, tab Hoàn tiền chờ xác minh: khoản nhân viên ghi đã hoàn nhưng ngân hàng chưa báo tiền ra khớp.
 - Quá 24 giờ: bấm Đối chiếu. Sao kê có khoản tiền ra thì chọn có (ghi chú); không thấy thì chọn Không thấy tiền ra (ghi chú ít nhất 10 ký tự), khoản bị đánh dấu Sai lệch.
@@ -55,8 +60,12 @@ Quy trình của quản lý chung.
 - Khuyến mãi → Tạo mã: phạm vi (toàn đơn, dịch vụ, sản phẩm, gói), giá trị tối thiểu, mức giảm tối đa, số lượt.
 - Hiển thị "Lưu hành nội bộ": khách không tự nhập được, chỉ nhân viên áp kèm ảnh xác thực. Lịch sử áp ở từng mã: khách, kênh, người áp, số tiền giảm, ảnh.
 
+## Đối chiếu tiền thu chuyển khoản sau khám
+- Đối soát & hoàn tiền → tab Thu chuyển khoản xác nhận tay: bill CSKH đã chốt theo xác nhận tay (ngân hàng chưa báo tiền về), có mã giao dịch CSKH nhập.
+- Mở sao kê: thấy khoản tiền vào đúng số tiền thì Đối chiếu → xác nhận khớp (ghi chú ít nhất 10 ký tự); không thấy thì đánh dấu Sai lệch và yêu cầu CSKH kiểm tra với khách. Ngân hàng báo sau đúng nội dung "HD" + mã và đúng số tiền thì tự khớp. Không tự đối chiếu khoản do chính mình xác nhận.
+
 ## Báo cáo
-- Báo cáo doanh thu: khám, dịch vụ, gói, mỹ phẩm, tư vấn, cọc bị mất, hoàn tiền.
+- Báo cáo doanh thu: khám, dịch vụ, gói, mỹ phẩm, tư vấn, cọc bị mất, hoàn tiền; bảng Tiền thu sau khám theo nhân viên (tiền mặt, chuyển khoản ngân hàng đã khớp, chuyển khoản xác nhận tay đã đối chiếu / chờ đối chiếu / sai lệch).
 - Báo cáo Điểm GlowSkin: điểm phát ra, đã dùng, hết hạn trong kỳ; điểm đang lưu hành quy ra tiền (khoản phòng khám đang nợ khách); đơn trả bằng điểm; xuất Excel.
 - Lịch sử email gửi khách: xem trạng thái, gửi lại email lỗi (trừ email mã OTP).
 

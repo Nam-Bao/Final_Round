@@ -26,6 +26,8 @@ const {
   getAvailableDoctors,
   getAvailableSlots,
   checkoutAppointment,
+  cancelPendingTransfer,
+  confirmPendingTransfer,
   getAppointmentsByPatient,
   abandonUnpaidAppointment,
   getPendingDepositRefunds,
@@ -77,10 +79,12 @@ router.get('/patient/:patientProfileId', verifyToken, authorizeRoles('ADMIN', 'G
 // 2. CÁC ĐƯỜNG DẪN ĐỘNG (Có chứa /:id ở giữa)
 // ==========================================
 // Chứng từ in cho khách (A5): phiếu thanh toán sau khám, đơn thuốc / chỉ định điều trị
-const { printInvoice, printPrescription, receiptPdf } = require('../controllers/print.controller.js');
+const { printInvoice, printPrescription, printResult, printRecord, receiptPdf } = require('../controllers/print.controller.js');
 router.get('/:id/print/invoice', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), printInvoice);
 router.get('/:id/receipt.pdf', verifyToken, authorizeRoles('CUSTOMER'), receiptPdf); // khách tải phiếu thanh toán PDF
 router.get('/:id/print/prescription', verifyToken, authorizeRoles('DOCTOR', 'CONSULTANT', 'GEN_MANAGER', 'ADMIN'), printPrescription);
+router.get('/:id/print/result', verifyToken, authorizeRoles('DOCTOR', 'CONSULTANT', 'GEN_MANAGER', 'ADMIN'), printResult); // phiếu kết quả khám 1 lần khám
+router.get('/patient/:profileId/print/record', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), printRecord); // toàn bộ kết quả khám (khách yêu cầu)
 
 // Khách kiểm tra trạng thái thanh toán
 router.get('/:id/check-payment', verifyToken, checkPaymentStatus);
@@ -111,5 +115,8 @@ router.put('/:id/refund-deposit', verifyToken, authorizeRoles('CONSULTANT', 'GEN
 router.put('/:id/cancel', verifyToken, authorizeRoles('CUSTOMER','CONSULTANT', 'GEN_MANAGER', 'ADMIN'), cancelAppointment);
 router.put('/:id', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN', 'DOCTOR'), updateAppointment);
 router.put('/:id/checkout', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), checkoutAppointment);
+// Thu chuyển khoản sau khám: bỏ bill chờ / chốt theo giao dịch ngân hàng hoặc xác nhận tay (quản lý đối chiếu)
+router.put('/:id/checkout/cancel-transfer', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), cancelPendingTransfer);
+router.put('/:id/checkout/confirm-transfer', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), confirmPendingTransfer);
 
 module.exports = router;

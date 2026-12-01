@@ -26,7 +26,7 @@ Mở và chỉnh sửa bằng https://demo.bpmn.io (kéo thả file vào trang) 
 | Vai trò | Công việc |
 |---|---|
 | Khách hàng | Đặt lịch, thanh toán, mua hàng, xem kết quả |
-| CSKH | Tiếp nhận khách, quản lý lịch hẹn, thu tiền, đối soát tiền vào |
+| CSKH | Tiếp nhận khách, quản lý lịch hẹn, thu tiền, đối soát tiền vào, chuyển khoản hoàn tiền hàng khách trả |
 | Bác sĩ | Khám, chẩn đoán, kê đơn; xem xét và đề xuất quy tắc an toàn |
 | Chuyên gia | Tư vấn online, gợi ý sản phẩm. Không khám, không kê thuốc |
 | Kỹ thuật viên | Làm dịch vụ, ghi vật tư đã dùng |
@@ -53,7 +53,6 @@ SePay, Giao Hàng Nhanh và nhà cung cấp là bên ngoài hệ thống nên v�
 Các nội dung sau chưa được xây dựng nên không có trong sơ đồ, nên ghi ở mục hướng phát triển:
 
 - Đối soát tiền thu hộ COD với GHN.
-- Gửi trả lại khách hàng không hợp lệ sau khi đã từ chối hoàn trả.
 - Vai trò thủ kho riêng.
 - Hóa đơn bổ sung cho dịch vụ phát sinh sau khi đã chốt hóa đơn.
 - Khiếu nại lương.

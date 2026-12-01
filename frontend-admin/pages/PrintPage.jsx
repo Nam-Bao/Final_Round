@@ -14,6 +14,8 @@ const API = `${API_BASE}/api`;
 const SOURCES = {
   invoice: { url: (id) => `${API}/booking/appointments/${id}/print/invoice`, title: 'Phiếu thanh toán' },
   prescription: { url: (id) => `${API}/booking/appointments/${id}/print/prescription`, title: 'Đơn thuốc' },
+  result: { url: (id) => `${API}/booking/appointments/${id}/print/result`, title: 'Phiếu kết quả khám' },
+  record: { url: (id, search) => `${API}/booking/appointments/patient/${id}/print/record?requested=${search.get('requested') === '1' ? '1' : '0'}`, title: 'Hồ sơ khám bệnh' },
   order: { url: (id) => `${API}/commerce/orders/admin/${id}/print`, title: 'Hóa đơn bán lẻ' },
 };
 const DEFAULT_NAME = 'Phòng khám da liễu GlowSkin';
@@ -234,6 +236,82 @@ function Prescription({ d }) {
   );
 }
 
+// Nội dung kết quả 1 lần khám (dùng cho phiếu kết quả khám và in toàn bộ hồ sơ)
+function ExamBody({ v, compact }) {
+  return (
+    <>
+      <div className="info">
+        <div><span className="lbl">Ngày khám:</span> <b>{fmtDate(v.appointment?.date || v.prescribed_at)}</b></div>
+        <div><span className="lbl">Bác sĩ:</span> {v.doctor ? `${v.doctor.title ? `${v.doctor.title} ` : ''}${v.doctor.name}` : '—'}</div>
+        {v.exam.symptoms && <div className="full"><span className="lbl">Lý do / triệu chứng:</span> {v.exam.symptoms}</div>}
+        <div className="full"><span className="lbl">Chẩn đoán:</span> <b>{v.exam.diagnosis || '—'}</b></div>
+        {v.exam.notes && <div className="full"><span className="lbl">Hướng điều trị, lời dặn:</span> {v.exam.notes}</div>}
+      </div>
+      {v.items.length > 0 && (
+        <div style={{ margin: '4px 0' }}>
+          <b>{v.has_rx ? 'Thuốc / mỹ phẩm điều trị:' : 'Sản phẩm chăm sóc da:'}</b>
+          {v.items.map((it, i) => <div key={i}>- {withCapacity(it.name, it.capacity)}{it.is_prescription ? ' [thuốc kê đơn]' : ''} · SL {it.quantity}{compact ? '' : ` · ${it.usage}`}</div>)}
+        </div>
+      )}
+      {(v.services.length > 0 || v.packages.length > 0) && (
+        <div style={{ margin: '4px 0' }}><b>Chỉ định điều trị tại phòng khám:</b> {[...v.services, ...v.packages].join('; ')}</div>
+      )}
+      <div><b>Hẹn tái khám:</b> {v.exam.follow_up_date ? fmtDate(v.exam.follow_up_date) : 'Khi có bất thường hoặc theo lời dặn của bác sĩ'}</div>
+    </>
+  );
+}
+
+function PatientInfo({ p }) {
+  return (
+    <div className="info">
+      <div className="full"><span className="lbl">Họ tên:</span> <b style={{ textTransform: 'uppercase' }}>{p?.name || '—'}</b></div>
+      <div><span className="lbl">Ngày sinh:</span> {fmtDate(p?.dob)}{ageText(p?.dob) ? ` (${ageText(p.dob)})` : ''}</div>
+      <div><span className="lbl">Giới tính:</span> {GENDER[p?.gender] || '—'}</div>
+      <div className="full"><span className="lbl">Điện thoại:</span> {p?.phone || '—'}</div>
+    </div>
+  );
+}
+
+// Phiếu kết quả khám: khách mang đi khám nơi khác / làm bảo hiểm
+function ExamResult({ d }) {
+  return (
+    <>
+      <Header clinic={d.clinic} docTitle="Phiếu kết quả khám" docNo={d.doc_no} date={d.prescribed_at} qrValue={`${CLIENT_URL}/appointments`} qrLabel="Xem lịch sử khám" />
+      <PatientInfo p={d.patient} />
+      <ExamBody v={d} />
+      <div className="sign">
+        <div style={{ textAlign: 'left', fontSize: '8.5pt' }}><i>Kết quả có giá trị tham khảo cho lần khám này. Mang phiếu khi tái khám hoặc khám ở cơ sở khác.</i></div>
+        <div>
+          <i>Ngày {dayjs(d.prescribed_at).format('DD')} tháng {dayjs(d.prescribed_at).format('MM')} năm {dayjs(d.prescribed_at).format('YYYY')}</i>
+          <div><b>Bác sĩ khám bệnh</b></div>
+          <div className="space" />
+          <b>{d.doctor ? `${d.doctor.title ? `${d.doctor.title} ` : ''}${d.doctor.name}` : ''}</b>
+          {d.doctor?.license_number && <div style={{ fontSize: '8.5pt' }}>CCHN: {d.doctor.license_number}</div>}
+        </div>
+      </div>
+      <Footer data={d} note="Thông tin y tế riêng tư, chỉ giao cho người có tên trên phiếu." />
+    </>
+  );
+}
+
+// Toàn bộ hồ sơ khám (khách yêu cầu): mỗi lần khám 1 mục, xếp theo thời gian
+function FullRecord({ d }) {
+  return (
+    <>
+      <Header clinic={d.clinic} docTitle="Tóm tắt hồ sơ khám bệnh" docNo={d.doc_no} date={d.printed_at} />
+      <PatientInfo p={d.patient} />
+      <div style={{ margin: '4px 0 6px' }}>Gồm <b>{d.visits.length}</b> lần khám, từ {fmtDate(d.visits[0]?.appointment?.date)} đến {fmtDate(d.visits[d.visits.length - 1]?.appointment?.date)}.</div>
+      {d.visits.map((v, i) => (
+        <div key={i} className="box" style={{ breakInside: 'avoid' }}>
+          <div style={{ fontWeight: 'bold', marginBottom: 2 }}>Lần {i + 1}</div>
+          <ExamBody v={v} compact />
+        </div>
+      ))}
+      <Footer data={d} note="In theo yêu cầu của khách. Thông tin y tế riêng tư." />
+    </>
+  );
+}
+
 function CounterOrder({ d }) {
   const t = d.totals;
   return (
@@ -285,7 +363,7 @@ export default function PrintPage() {
     if (!source) return setState({ error: 'Loại chứng từ không hợp lệ' });
     const token = sessionStorage.getItem('admin_token');
     if (!token) return setState({ error: 'Phiên đăng nhập đã hết. Hãy đăng nhập lại trang quản trị rồi bấm in lại.' });
-    axios.get(source.url(id), { headers: { Authorization: `Bearer ${token}` } })
+    axios.get(source.url(id, search), { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => {
         setState({ data: { ...res.data.data, clinic: withDefaults(res.data.data.clinic) } });
       })
@@ -321,6 +399,8 @@ export default function PrintPage() {
         {type === 'invoice' && <Invoice d={d} />}
         {type === 'prescription' && <Prescription d={d} />}
         {type === 'order' && <CounterOrder d={d} />}
+        {type === 'result' && <ExamResult d={d} />}
+        {type === 'record' && <FullRecord d={d} />}
       </div>
     </div>
   );

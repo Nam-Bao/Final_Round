@@ -1,14 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { Row, Col, Card, List, Tag, Select, Button, Space, Avatar, Typography, message, Divider, Input, InputNumber, Alert, Radio, Modal } from 'antd';
+import React, { useState, useEffect, useRef } from 'react';
+import { Row, Col, Card, List, Tag, Select, Button, Space, Avatar, Typography, message, Divider, Input, InputNumber, Alert, Radio, Modal, Checkbox, Table, Popconfirm } from 'antd';
 import { PrinterOutlined, UserOutlined, DollarOutlined, SolutionOutlined, MedicineBoxOutlined, PercentageOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import VoucherProofUpload from '../components/VoucherProofUpload';
+import PatientSafetyPanel, { SafetyWarnings } from '../components/PatientSafetyPanel';
 import { useLiveRefresh } from '../components/Notifications';
 import { openPrint } from '../utils/print';
 import { API_BASE } from '../config';
 
 const FIELD = { DERMATOLOGY: 'Da liễu', NUTRITION: 'Dinh dưỡng', COSMETICS: 'Mỹ phẩm' };
+const auth = () => ({ headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` } });
+// Mã VietQR thu tiền sau khám: tài khoản phòng khám trong frontend-admin/.env (giống frontend-client)
+const BANK_ID = import.meta.env.VITE_BANK_ID;
+const ACCOUNT_NO = import.meta.env.VITE_ACCOUNT_NO;
+const ACCOUNT_NAME = import.meta.env.VITE_ACCOUNT_NAME || '';
+const qrUrl = (amount, content) => (BANK_ID && ACCOUNT_NO
+  ? `https://img.vietqr.io/image/${BANK_ID}-${ACCOUNT_NO}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(content)}&accountName=${encodeURIComponent(ACCOUNT_NAME)}`
+  : null);
+const vnd = (n) => `${Number(n || 0).toLocaleString('vi-VN')} ₫`;
 
 const { Title, Text } = Typography;
 
@@ -32,6 +42,16 @@ export default function ConsultantCheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [voucherProof, setVoucherProof] = useState(null); // ảnh xác thực khi áp mã cho khách (bắt buộc)
   const [consultHistory, setConsultHistory] = useState([]); // buổi tư vấn chuyên gia khách đã hoàn thành
+  // Mục thêm ngoài đơn bác sĩ: cảnh báo theo sàng lọc an toàn của khách; "Thận trọng" phải tick đã tư vấn
+  const [safetyWarnings, setSafetyWarnings] = useState([]);
+  const [safetyAck, setSafetyAck] = useState(false);
+  // Thu chuyển khoản: gắn giao dịch ngân hàng (khách ghi sai nội dung) / xác nhận tay (ngân hàng chưa báo)
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [openTxs, setOpenTxs] = useState([]);
+  const [chosenTxs, setChosenTxs] = useState([]);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualRef, setManualRef] = useState('');
+  const waitingId = useRef(null); // lịch đang chờ tiền: tiền về, bill tự chốt => lịch rời danh sách
 
   const fetchData = async () => {
     try {
@@ -41,7 +61,17 @@ export default function ConsultantCheckoutPage() {
       fetch(`${API_BASE}/api/commerce/products`).then(res => res.json()).then(data => setProducts((data.data || []).filter(item => item.type === 'PRODUCT')));
       
       const res = await axios.get(`${API_BASE}/api/booking/appointments/consultant-queues`, { headers: { 'Authorization': `Bearer ${token}` } });
-      if (res.data.data) setHotLeads(res.data.data.hotLeads || []);
+      if (res.data.data) {
+        const leads = res.data.data.hotLeads || [];
+        setHotLeads(leads);
+        // Ngân hàng báo tiền về, hệ thống đã tự chốt bill đang chờ
+        if (waitingId.current && !leads.some((l) => l.id === waitingId.current)) {
+          const aptId = waitingId.current;
+          waitingId.current = null;
+          setSelectedCustomer((cur) => (cur?.id === aptId ? null : cur));
+          showPrint(aptId, 'Đã nhận tiền chuyển khoản, bill đã chốt');
+        }
+      }
     } catch (error) { console.error('Lỗi tải dữ liệu', error); }
   };
 
@@ -59,8 +89,17 @@ export default function ConsultantCheckoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItems.services, selectedItems.packages, selectedItems.medicines]);
 
+  const showPrint = (aptId, title = 'Đã chốt bill') => Modal.confirm({
+    title, icon: <PrinterOutlined />, okText: 'In phiếu thanh toán', cancelText: 'Đóng',
+    content: <div>In phiếu thanh toán đưa khách. Cần đơn thuốc thì <Button type="link" className="p-0" onClick={() => openPrint('prescription', aptId)}>in đơn thuốc</Button>.</div>,
+    onOk: () => openPrint('invoice', aptId),
+  });
+
   const handleSelectCustomer = (customer) => {
     setSelectedCustomer(customer);
+    waitingId.current = customer.pending_transfer ? customer.id : null;
+    setSafetyWarnings([]);
+    setSafetyAck(false);
     setDiscountAmount(0); 
     setVoucherCode('');
     setAppliedVoucher(null);
@@ -71,11 +110,67 @@ export default function ConsultantCheckoutPage() {
     axios.get(`${API_BASE}/api/booking/consultations`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` }, params: { customer_id: customer.customer_id } })
       .then((res) => setConsultHistory((res.data.data || []).filter((c) => c.status === 'COMPLETED')))
       .catch(() => {});
+    // Bill đang chờ chuyển khoản: hiện lại đúng các mục đã lập
+    const p = customer.pending_transfer;
     setSelectedItems({
-      services: customer.prescribed_services || [],
-      packages: customer.prescribed_packages || [],
-      medicines: toMedicineLines(customer.prescribed_medicines)
+      services: p ? p.selected_services || [] : customer.prescribed_services || [],
+      packages: p ? p.selected_packages || [] : customer.prescribed_packages || [],
+      medicines: toMedicineLines(p ? p.selected_medicines : customer.prescribed_medicines)
     });
+  };
+
+  // Mục CSKH thêm ngoài đơn bác sĩ => kiểm tra an toàn theo sàng lọc của khách (server kiểm tra lại khi chốt)
+  const doctorMeds = selectedCustomer?.doctor_medicines || [];
+  const added = selectedCustomer ? {
+    services: selectedItems.services.filter((x) => !(selectedCustomer.prescribed_services || []).includes(x)),
+    packages: selectedItems.packages.filter((x) => !(selectedCustomer.prescribed_packages || []).includes(x)),
+    medicines: selectedItems.medicines.map((m) => m.product_id).filter((x) => !doctorMeds.includes(x)),
+  } : { services: [], packages: [], medicines: [] };
+  const hasAdded = added.services.length + added.packages.length + added.medicines.length > 0;
+  const addedKey = JSON.stringify(added);
+  const [screenTick, setScreenTick] = useState(0); // CSKH vừa xác nhận sàng lọc => kiểm tra lại
+  useEffect(() => {
+    if (!selectedCustomer?.patient_profile_id || !hasAdded) { setSafetyWarnings([]); return; }
+    axios.post(`${API_BASE}/api/booking/safety/check`, {
+      patient_profile_id: selectedCustomer.patient_profile_id, spa_services: added.services, treatment_package: added.packages[0] || null,
+      prescriptions: added.medicines.map((product_id) => ({ product_id })),
+    }, auth()).then((r) => { setSafetyWarnings(r.data.data || []); setSafetyAck(false); }).catch(() => setSafetyWarnings([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addedKey, selectedCustomer?.id, screenTick]);
+  const contraindicated = safetyWarnings.some((w) => w.severity === 'CONTRAINDICATED');
+  const notScreened = safetyWarnings.some((w) => w.code === 'NOT_SCREENED');
+  const needAck = safetyWarnings.some((w) => w.severity === 'CAUTION' && w.code !== 'NOT_SCREENED');
+  // Thuốc cần bác sĩ kê chỉ hiện khi bác sĩ đã kê trong lần khám này
+  const sellable = products.filter((p) => !p.is_prescription || doctorMeds.includes(p.id));
+  const pending = selectedCustomer?.pending_transfer || null;
+
+  // Thu chuyển khoản: gắn giao dịch / xác nhận tay / bỏ bill chờ
+  const transferAct = async (path, body = {}) => {
+    setLoading(true);
+    try {
+      const res = await axios.put(`${API_BASE}/api/booking/appointments/${selectedCustomer.id}/checkout/${path}`, body, auth());
+      message.success(res.data.message);
+      if (path === 'cancel-transfer') {
+        waitingId.current = null;
+        setSelectedCustomer({ ...selectedCustomer, pending_transfer: null });
+      } else {
+        const aptId = selectedCustomer.id;
+        waitingId.current = null;
+        setSelectedCustomer(null);
+        showPrint(aptId);
+      }
+      setLinkOpen(false); setManualOpen(false);
+      fetchData();
+    } catch (error) { message.error(error.response?.data?.message || 'Thao tác thất bại'); }
+    finally { setLoading(false); }
+  };
+  const openLink = async () => {
+    setChosenTxs([]);
+    setLinkOpen(true);
+    try {
+      const res = await axios.get(`${API_BASE}/api/booking/bank-transactions`, { ...auth(), params: { status: 'OPEN' } });
+      setOpenTxs((res.data.data || []).filter((t) => ['UNMATCHED', 'PARTIAL'].includes(t.status)));
+    } catch { message.error('Không tải được giao dịch ngân hàng'); }
   };
 
   // Tiền theo từng nhóm — voucher có phạm vi riêng chỉ giảm trên nhóm tương ứng
@@ -130,16 +225,19 @@ export default function ConsultantCheckoutPage() {
         selected_medicines: selectedItems.medicines,
         voucher_code: appliedVoucher ? appliedVoucher.code : null, // Gửi đúng mã đã được xác nhận
         voucher_proof_url: appliedVoucher ? voucherProof : null,
+        safety_ack: safetyAck,
         payment_method: paymentMethod
       }, { headers: { 'Authorization': `Bearer ${token}` } });
 
+      if (res.status === 202) {
+        // Chuyển khoản: bill chờ tiền về, đưa khách mã VietQR
+        message.info(res.data.message);
+        waitingId.current = selectedCustomer.id;
+        setSelectedCustomer({ ...selectedCustomer, pending_transfer: { ...res.data.transfer, selected_services: selectedItems.services, selected_packages: selectedItems.packages, selected_medicines: selectedItems.medicines, created_at: new Date().toISOString() } });
+        return;
+      }
       message.success(`Chốt Sale thành công! Đã thu: ${Number(res.data.bill?.amount_due_now || 0).toLocaleString('vi-VN')} ₫`);
-      const aptId = selectedCustomer.id;
-      Modal.confirm({
-        title: 'Đã chốt bill', icon: <PrinterOutlined />, okText: 'In phiếu thanh toán', cancelText: 'Đóng',
-        content: <div>In phiếu thanh toán đưa khách. Cần đơn thuốc thì <Button type="link" className="p-0" onClick={() => openPrint('prescription', aptId)}>in đơn thuốc</Button>.</div>,
-        onOk: () => openPrint('invoice', aptId),
-      });
+      showPrint(selectedCustomer.id);
       setSelectedCustomer(null);
       fetchData();
     } catch (error) { message.error(error.response?.data?.message || 'Lỗi khi chốt hóa đơn!'); }
@@ -200,7 +298,7 @@ export default function ConsultantCheckoutPage() {
               </div>
 
               <div className="flex-1 p-6 overflow-y-auto flex gap-6">
-                 <div className="flex-1">
+                 <div className="flex-1 min-w-0">
                     <Title level={5} className="text-blue-700 border-b pb-2"><MedicineBoxOutlined/> Giỏ hàng / Dịch vụ</Title>
                     
                     <div className="mb-4">
@@ -238,8 +336,8 @@ export default function ConsultantCheckoutPage() {
                              medicines: ids.map(id => prev.medicines.find(m => m.product_id === id) || { product_id: id, quantity: 1 })
                           }))}
                        >
-                          {products.map(p => (
-                             <Select.Option key={p.id} value={p.id}>{p.name} - <span className="text-red-500 font-medium">{Number(p.price).toLocaleString('vi-VN')}đ</span></Select.Option>
+                          {sellable.map(p => (
+                             <Select.Option key={p.id} value={p.id}>{p.name} - <span className="text-red-500 font-medium">{Number(p.price).toLocaleString('vi-VN')}đ</span>{p.is_prescription ? ' (thuốc bác sĩ kê)' : ''}</Select.Option>
                           ))}
                        </Select>
 
@@ -254,6 +352,7 @@ export default function ConsultantCheckoutPage() {
                                    <Text type={m.quantity > stock ? 'danger' : 'secondary'} className="text-xs">
                                       Còn {stock} trong kho{m.quantity > stock ? ' — không đủ hàng' : ''}
                                    </Text>
+                                   {!doctorMeds.includes(m.product_id) && <Tag color="orange" className="ml-2 text-xs">Thêm ngoài đơn BS</Tag>}
                                 </div>
                                 <InputNumber
                                    min={1} max={20} value={m.quantity} addonAfter="SL" style={{ width: 120 }}
@@ -266,6 +365,21 @@ export default function ConsultantCheckoutPage() {
                           );
                        })}
                     </div>
+
+                    {/* Mục thêm ngoài đơn bác sĩ: sàng lọc + cảnh báo an toàn */}
+                    {hasAdded && (
+                       <div className="mb-4 p-3 rounded border border-amber-200 bg-amber-50">
+                          <Text strong className="block mb-2 text-amber-800">4. Sàng lọc an toàn cho mục thêm ngoài đơn bác sĩ</Text>
+                          {notScreened && selectedCustomer.patient_profile_id && (
+                             <div className="mb-2"><PatientSafetyPanel patientProfileId={selectedCustomer.patient_profile_id} onSaved={() => setScreenTick((n) => n + 1)} /></div>
+                          )}
+                          {safetyWarnings.filter((w) => w.code !== 'NOT_SCREENED').length > 0
+                             ? <SafetyWarnings warnings={safetyWarnings.filter((w) => w.code !== 'NOT_SCREENED')} />
+                             : !notScreened && <Text type="secondary" className="text-xs">Không có cảnh báo với tình trạng khách đã khai hôm nay.</Text>}
+                          {contraindicated && <Alert type="error" showIcon className="mb-2" message="Có mục chống chỉ định với khách: bỏ mục đó, hoặc nhờ bác sĩ chỉ định." />}
+                          {needAck && !contraindicated && <Checkbox checked={safetyAck} onChange={(e) => setSafetyAck(e.target.checked)}>Đã tư vấn khách các lưu ý thận trọng ở trên</Checkbox>}
+                       </div>
+                    )}
                  </div>
 
                  <div className="w-[350px] bg-gray-50 border border-gray-200 rounded-lg p-5 flex flex-col">
@@ -356,23 +470,68 @@ export default function ConsultantCheckoutPage() {
                        <Text strong className="text-2xl text-blue-700">{amountDue.toLocaleString('vi-VN')} ₫</Text>
                     </div>
 
-                    <div className="mb-6">
-                       <Text className="block mb-1">Hình thức thu:</Text>
-                       <Radio.Group value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} optionType="button" buttonStyle="solid">
-                          <Radio.Button value="CASH">Tiền mặt</Radio.Button>
-                          <Radio.Button value="VIETQR">Chuyển khoản</Radio.Button>
-                       </Radio.Group>
-                    </div>
+                    {pending ? (
+                       <div className="mt-auto p-3 rounded border border-blue-300 bg-white text-center space-y-2">
+                          <Text strong className="block text-blue-700">Chờ khách chuyển khoản</Text>
+                          {qrUrl(pending.amount, pending.content || `HD ${pending.code}`)
+                             ? <img alt="VietQR" className="mx-auto w-48 h-48 object-contain" src={qrUrl(pending.amount, pending.content || `HD ${pending.code}`)} />
+                             : <Alert type="warning" showIcon message="Chưa cấu hình tài khoản nhận (VITE_BANK_ID, VITE_ACCOUNT_NO) nên không hiện mã QR" />}
+                          <div>Số tiền: <b className="text-lg">{vnd(pending.amount)}</b></div>
+                          <div>Nội dung: <Text strong copyable>{pending.content || `HD ${pending.code}`}</Text></div>
+                          <Text type="secondary" className="block text-xs">Ngân hàng báo tiền về đúng nội dung, đủ tiền thì hệ thống tự chốt bill (tạo buổi dịch vụ, đơn mỹ phẩm) và báo ở đây.</Text>
+                          <Space direction="vertical" className="w-full">
+                             <Button block onClick={openLink}>Khách chuyển sai nội dung: chọn giao dịch</Button>
+                             <Button block onClick={() => { setManualRef(''); setManualOpen(true); }}>Ngân hàng chưa báo: xác nhận tay</Button>
+                             <Popconfirm title="Bỏ bill chờ chuyển khoản? (để thu tiền mặt hoặc sửa bill)" onConfirm={() => transferAct('cancel-transfer')}>
+                                <Button block danger loading={loading}>Bỏ bill chờ</Button>
+                             </Popconfirm>
+                          </Space>
+                       </div>
+                    ) : (
+                       <>
+                          <div className="mb-6">
+                             <Text className="block mb-1">Hình thức thu:</Text>
+                             <Radio.Group value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} optionType="button" buttonStyle="solid">
+                                <Radio.Button value="CASH">Tiền mặt</Radio.Button>
+                                <Radio.Button value="VIETQR">Chuyển khoản</Radio.Button>
+                             </Radio.Group>
+                             {paymentMethod === 'VIETQR' && <Text type="secondary" className="block text-xs mt-1">Hiện mã VietQR cho khách. Bill chỉ chốt khi ngân hàng báo tiền về (hoặc CSKH gắn giao dịch / xác nhận tay để quản lý đối chiếu).</Text>}
+                          </div>
 
-                    <Button type="primary" size="large" block className="mt-auto bg-green-600 hover:bg-green-500" loading={loading} disabled={!!appliedVoucher && !voucherProof} onClick={handleSubmitCheckout}>
-                       XÁC NHẬN & THANH TOÁN
-                    </Button>
+                          <Button type="primary" size="large" block className="mt-auto bg-green-600 hover:bg-green-500" loading={loading}
+                             disabled={(!!appliedVoucher && !voucherProof) || contraindicated || notScreened || (needAck && !safetyAck)} onClick={handleSubmitCheckout}>
+                             {paymentMethod === 'VIETQR' && amountDue > 0 ? 'LẬP BILL & HIỆN MÃ CHUYỂN KHOẢN' : 'XÁC NHẬN & THANH TOÁN'}
+                          </Button>
+                          {(contraindicated || notScreened || (needAck && !safetyAck)) && <Text type="danger" className="block text-xs mt-1">Xử lý phần sàng lọc an toàn (mục 4) trước khi chốt.</Text>}
+                       </>
+                    )}
                  </div>
               </div>
             </div>
           )}
         </Card>
       </Col>
+
+      <Modal title="Gắn giao dịch ngân hàng vào bill" open={linkOpen} onCancel={() => setLinkOpen(false)} cancelText="Đóng" width={760}
+        okText="Chốt bill theo giao dịch đã chọn" okButtonProps={{ loading, disabled: !chosenTxs.length }} onOk={() => transferAct('confirm-transfer', { tx_ids: chosenTxs })}>
+        <p className="text-sm text-gray-500 mb-2">Khoản tiền vào ngân hàng đã báo nhưng không tự khớp (khách ghi sai nội dung, chuyển 2 lần). Tổng tiền chọn phải đủ {vnd(pending?.amount)}.</p>
+        <Table rowKey="id" size="small" dataSource={openTxs} pagination={{ pageSize: 8 }}
+          rowSelection={{ selectedRowKeys: chosenTxs, onChange: (keys) => setChosenTxs(keys.slice(0, 3)) }}
+          columns={[
+            { title: 'Thời gian', dataIndex: 'received_at', render: (v) => dayjs(v).format('HH:mm DD/MM') },
+            { title: 'Số tiền', dataIndex: 'amount', align: 'right', render: (v) => <b>{vnd(v)}</b> },
+            { title: 'Nội dung', dataIndex: 'content' },
+            { title: 'Tình trạng', dataIndex: 'reason', render: (v) => <span className="text-xs">{v}</span> },
+          ]} />
+      </Modal>
+
+      <Modal title="Xác nhận tay khoản chuyển khoản" open={manualOpen} onCancel={() => setManualOpen(false)} cancelText="Đóng"
+        okText="Chốt bill" okButtonProps={{ loading }} onOk={() => transferAct('confirm-transfer', { bank_ref: manualRef })}>
+        <Alert type="warning" showIcon className="mb-3" message="Chỉ dùng khi đã thấy tiền vào tài khoản phòng khám mà ngân hàng chưa báo về hệ thống"
+          description="Bill được chốt ngay; khoản thu nằm ở mục chờ quản lý đối chiếu sao kê. Ngân hàng báo sau đúng nội dung và số tiền thì tự khớp." />
+        <p className="text-sm mb-2">Số tiền: <b>{vnd(pending?.amount)}</b> · Nội dung: <b>{pending?.content || `HD ${pending?.code}`}</b></p>
+        <Input maxLength={50} placeholder="Mã giao dịch trên app ngân hàng (bắt buộc)" value={manualRef} onChange={(e) => setManualRef(e.target.value)} />
+      </Modal>
     </Row>
   );
 }

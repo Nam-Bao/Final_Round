@@ -43,6 +43,7 @@ const findCustomersByCode = async (rows) => {
   };
   await lookup(Appointment, 'APPOINTMENT');
   await lookup(Consultation, 'CONSULTATION');
+  await lookup(Appointment, 'CHECKOUT'); // thu tiền sau khám "HD xxxxxx" (mã lịch khám)
   return result;
 };
 
@@ -156,6 +157,45 @@ router.put('/refunds/:id/review', ...managers, async (req, res) => {
       ? { status: 'VERIFIED', verified_method: 'MANAGER', verified_by: req.user.id, verified_at: new Date(), manager_note: note }
       : { status: 'DISPUTED', verified_by: req.user.id, manager_note: note });
     res.status(200).json({ message: result === 'VERIFIED' ? 'Đã xác nhận khoản hoàn khớp sao kê' : 'Đã đánh dấu sai lệch, khoản hoàn tiếp tục chờ tiền ra' });
+  } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+});
+
+// ===== THU CHUYỂN KHOẢN SAU KHÁM: KHOẢN CSKH XÁC NHẬN TAY =====
+// Ngân hàng chưa báo tiền mà CSKH đã chốt bill (nhập mã giao dịch): quản lý đối chiếu sao kê. Ngân hàng báo sau đúng mã + số tiền thì tự khớp.
+// GET /bank-transactions/manual-receipts?status=WAITING|DONE
+router.get('/manual-receipts', ...staff, async (req, res) => {
+  try {
+    const statuses = req.query.status === 'DONE' ? ['VERIFIED'] : ['WAITING', 'DISPUTED'];
+    const { Invoice } = require('../models');
+    const rows = await Invoice.findAll({
+      where: { [Op.and]: [sequelize.where(sequelize.literal(`payment_check->>'method'`), 'MANUAL'), sequelize.where(sequelize.literal(`payment_check->>'status'`), { [Op.in]: statuses })] },
+      order: [['updatedAt', 'DESC']], limit: 300, raw: true,
+    });
+    const people = await loadPeople(req.headers.authorization, true);
+    const data = rows.map((r) => ({
+      id: r.id, appointment_id: r.appointment_id, customer: people[r.customer_id] || null, amount: Number(r.payment_check.amount), bank_ref: r.payment_check.bank_ref,
+      content: `HD ${r.payment_check.code || ''}`, at: r.payment_check.at, status: r.payment_check.status, by_id: r.payment_check.by, by_name: people[r.payment_check.by]?.name || null,
+      verified_by_bank: !!r.payment_check.verified_by_bank, review_note: r.payment_check.review_note || null, reviewed_by_name: people[r.payment_check.reviewed_by]?.name || null,
+    }));
+    const open = await Invoice.count({ where: { [Op.and]: [sequelize.where(sequelize.literal(`payment_check->>'method'`), 'MANUAL'), sequelize.where(sequelize.literal(`payment_check->>'status'`), { [Op.in]: ['WAITING', 'DISPUTED'] })] } });
+    res.status(200).json({ data, open });
+  } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+});
+
+// PUT /bank-transactions/manual-receipts/:invoiceId/review { result: VERIFIED | DISPUTED, note } — quản lý đối chiếu sao kê
+router.put('/manual-receipts/:id/review', ...managers, async (req, res) => {
+  try {
+    const result = req.body.result;
+    const note = String(req.body.note || '').trim().slice(0, 500);
+    if (!['VERIFIED', 'DISPUTED'].includes(result)) return res.status(400).json({ message: 'Chọn kết quả đối chiếu' });
+    if (note.length < 10) return res.status(400).json({ message: 'Ghi rõ kết quả đối chiếu sao kê (ít nhất 10 ký tự)' });
+    const { Invoice } = require('../models');
+    const inv = await Invoice.findByPk(req.params.id);
+    const pc = inv?.payment_check;
+    if (!pc || pc.method !== 'MANUAL' || pc.status === 'VERIFIED') return res.status(400).json({ message: 'Khoản thu này không còn chờ đối chiếu' });
+    if (pc.by === req.user.id) return res.status(403).json({ message: 'Không tự đối chiếu khoản do chính mình xác nhận' });
+    await inv.update({ payment_check: { ...pc, status: result, reviewed_by: req.user.id, reviewed_at: new Date(), review_note: note } });
+    res.status(200).json({ message: result === 'VERIFIED' ? 'Đã xác nhận khoản thu khớp sao kê' : 'Đã đánh dấu sai lệch: không thấy tiền về, yêu cầu CSKH kiểm tra với khách' });
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
 });
 
