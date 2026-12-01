@@ -49,8 +49,15 @@ Quy trình của quản lý chung.
 ## Kiểm tra biên bản nhận hàng và kiểm kho
 - NVBH nhận hàng và lập biên bản. Dòng lệch / lỗi chờ quản lý (chuông + email "Biên bản nhận hàng cần kiểm tra"). Tab Biên bản nhận hàng → Kiểm tra: xem ảnh, ghi chú, đếm lại thực tế.
 - Với từng dòng: số nhận vào kho (theo lô NVBH ghi); phần không nhận chọn Trả nhà cung cấp hoặc Hủy; phần thiếu chọn Yêu cầu giao bù (đơn chờ giao bù, NVBH nhận tiếp) hoặc Chốt thiếu. Ghi kết quả kiểm tra, tick đã kiểm tra thực tế. Hệ thống email cho nhà cung cấp (chênh lệch / giao bù / hàng trả lại); nhận đủ thì email xác nhận đã nhận hàng.
-- Kiểm kho tuần: phiếu lệch dù 1 sản phẩm hoặc có hàng lỗi chờ quản lý (chuông + email). Tab Kiểm kho → Đếm lại & chốt: nhập số còn bán được của các dòng lệch, ghi nguyên nhân. Hệ thống điều chỉnh lô và tồn kho, có phiếu điều chỉnh.
-- Người nhận hàng / người đếm không tự duyệt biên bản / phiếu của mình.
+- Kiểm kho tuần: phiếu lệch dù 1 sản phẩm hoặc có hàng lỗi chờ quản lý (chuông + email). Tab Kiểm kho → bấm mở phiếu: dòng lệch / lỗi / hàng ngoài danh sách tô đỏ, có cột Lệch (+ thừa, - thiếu) và cột Người đếm. Đếm lại & chốt: nhập số còn bán được của các dòng lệch, ghi nguyên nhân, tick đã đếm lại. Hệ thống điều chỉnh lô và tồn kho, có phiếu điều chỉnh "Kiểm kho KK-...".
+- Phiếu kiểm kho là nháp chung nhiều người cùng đếm: lô ai đếm thì khóa cho người đó. Người đếm vắng mà lô cần đếm lại: mở phiếu đang đếm → Nhả hộ (lô hoặc dòng hàng ngoài danh sách).
+- Người nhận hàng không tự duyệt biên bản của mình. Ai đã tham gia đếm phiếu kiểm kho (kể cả quản lý đếm giúp) thì không chốt phiếu đó; chuông cũng không báo phiếu đó cho người đã đếm.
+
+## Kiểm vật tư hàng tháng và hao hụt
+- KTV kiểm vật tư mỗi tháng 1 lần (đếm mù theo lô, giống kiểm kho mỹ phẩm, mã phiếu KV-...). Phiếu lệch: chuông "Kiểm vật tư lệch cần kiểm tra" → Vật tư & Định mức → tab Kiểm vật tư tháng.
+- Mở phiếu: bảng Hao hụt so với định mức so lượng đã xuất theo các buổi dịch vụ từ lần kiểm trước với lượng thiếu thực tế; tỷ lệ hao hụt trên 5% (hoặc thiếu mà không có buổi nào xuất) tô đỏ để tìm nguyên nhân (định mức thấp hơn thực tế, KTV không ghi vượt định mức, thất thoát, hỏng).
+- Đếm lại & chốt như kiểm kho mỹ phẩm: hệ thống điều chỉnh lô và tồn vật tư, có phiếu điều chỉnh. Hao hụt lặp lại nhiều tháng: xem lại định mức ở tab Định mức theo dịch vụ.
+- Vật tư chưa khai đơn vị tính thì phiếu chỉ hiện số: vào tab Tồn kho vật tư → Thông tin để điền đơn vị.
 
 ## Lô hàng, NSX / HSD, hàng hết hạn
 - NSX, HSD ghi theo lô khi nhận hàng, không nhập ở sản phẩm. Kho & Sản phẩm hiện lô đang bán (xuất trước, dùng chung cho bán web và tại quầy) và danh sách lô (NSX, HSD, còn lại, giá nhập). Tồn kho không sửa trực tiếp.

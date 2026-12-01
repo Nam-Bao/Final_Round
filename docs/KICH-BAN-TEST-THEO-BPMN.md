@@ -458,8 +458,9 @@ Trang **Nhập hàng & Kiểm kho** (quản lý) / **Kho mỹ phẩm** (NVBH). E
 | 20.17 | Giao bù | NCC giao 4 → NVBH nhận | Biên bản khớp, đơn hoàn tất |
 | 20.18 | Bán theo lô | Bán tại quầy / web 2 sản phẩm có nhiều lô | Xuất lô HSD sớm nhất; dòng đơn ghi lô đã xuất |
 | 20.19 | Hủy đơn trả đúng lô | NVBH tạo đơn giao hàng 3 sản phẩm → hủy | Tồn kho và số còn lại của đúng lô đó trở về như trước |
-| 20.20 | Kiểm kho mù | NVBH → Kiểm kho tuần → Bắt đầu | Không có cột số hệ thống; phải nhập đủ các lô |
+| 20.20 | Kiểm kho mù | NVBH → Kiểm kho tuần → Bắt đầu | Không có cột số hệ thống; phải nhập đủ các lô (nhiều người đếm chung, lưu nháp: mục 25) |
 | 20.21 | Kiểm kho lệch 1 | Đếm 1 lô thiếu 1 | Phiếu "Lệch, chờ quản lý"; chuông + email STOCK_COUNT_REVIEW; NVBH xem lại phiếu không thấy số hệ thống |
+| 20.21b | Quản lý mở phiếu lệch | Quản lý → Kiểm kho → bấm mở phiếu | Dòng lệch / lỗi / ngoài danh sách nền đỏ, số đếm đỏ đậm, cột Lệch (vd -1), cột Người đếm; hộp Đếm lại & chốt cũng tô đỏ + cột Lệch |
 | 20.22 | Quản lý chốt kiểm kho | Đếm lại & chốt: nhập số chốt, ghi nguyên nhân, tick | Lô và tồn kho điều chỉnh theo chênh lệch, có phiếu điều chỉnh "Kiểm kho KK-..." |
 | 20.23 | Kiểm kho khớp | Đếm đúng tất cả | Phiếu tự hoàn tất "Khớp hệ thống" |
 | 20.24 | Hàng hết hạn | Lô mỹ phẩm qua HSD | Tự ngừng bán (trừ tồn bán); tab Lô đến hạn / hết hạn → Hủy hàng (ghi lý do) => lô về 0, có phiếu điều chỉnh |
@@ -531,6 +532,29 @@ Ngưỡng đo trên 203 ảnh bộ test: `node scripts/face_pose_calibrate.js --
 | 24.5 | Hai ảnh má cùng một bên | Chụp cùng một bên má cho cả ô Má trái và Má phải → Phân tích | Hộp hỏi "cùng một bên mặt", lượt CHƯA bị trừ; Hủy để chụp lại, OK để vẫn phân tích |
 | 24.6 | Vẫn phân tích | Ở 24.3 / 24.5 bấm OK | Phân tích chạy, lưu hướng mặt đo được của từng ảnh trong lượt soi |
 | 24.7 | Nhân viên chụp tại quầy | CSKH / bác sĩ soi da hộ khách bằng ảnh chụp cận | Không kiểm tra đúng ô, không chặn |
+
+## 25. Kiểm kho nhiều người đếm chung, lưu nháp, kiểm vật tư tháng
+
+Cần 2 tài khoản NVBH (A, B) mở 2 trình duyệt; kiểm vật tư cần tài khoản KTV. Phiếu nháp lưu trên server (bảng `StockCountDrafts`), mỗi loại + kỳ 1 nháp.
+
+| # | Nhánh | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| 25.1 | Tự lưu nháp | A → Kiểm kho tuần → Bắt đầu, nhập số 1 lô | Tiêu đề hộp đếm "Đang lưu…" rồi "Đã lưu lúc HH:mm:ss" |
+| 25.2 | Đóng / tải lại / đổi máy | A đóng hộp, tải lại trang (hoặc đăng nhập máy khác) → Tiếp tục kiểm kho | Nút ghi "Tiếp tục kiểm kho (đã đếm 1/y lô, 1 người)"; số A đã nhập còn nguyên, có nút Nhả lô |
+| 25.3 | Màn hình người khác tự cập nhật | B đang mở hộp đếm; A nhập số 1 lô | Không cần tải lại, dòng đó ở màn hình B hiện "Đã đếm bởi A HH:mm", không có ô nhập, không thấy số; đầu phiếu "Đã đếm 1/y lô • Người đếm: A (1 lô)" |
+| 25.4 | Khóa lô | B gọi API sửa / nhả lô A đã đếm | Sửa: 409 "Lô này A đã đếm. Nhờ người đó sửa hoặc nhả lô"; nhả: 403 |
+| 25.5 | Chia nhau đếm | A đếm nửa đầu, B đếm nửa sau cùng lúc | Không mất dòng của nhau; tiến độ ghi đủ, Người đếm: A (n lô), B (m lô) |
+| 25.6 | Nhả lô | A bấm Nhả lô | Màn hình B mở khóa dòng đó, B đếm được |
+| 25.7 | Quản lý nhả hộ | Quản lý mở hộp đếm, dòng của A → Nhả hộ | Lô trống, người khác đếm được; dòng hàng ngoài danh sách của A: Xóa hộ |
+| 25.8 | Hàng ngoài danh sách | A thêm dòng; B xem / sửa | B chỉ thấy "<sản phẩm>: do A thêm"; B sửa qua API bị 409 |
+| 25.9 | Gửi khi còn thiếu | Còn lô chưa ai đếm → Gửi phiếu kiểm kho | Báo "Còn x lô chưa ai đếm (vd ...)", không gửi |
+| 25.10 | Gửi phiếu chung | Đủ lô → B bấm Gửi | Phiếu ghi Người đếm: A, B; mở phiếu có cột Người đếm từng lô; nháp chung bị xóa (nút về "Bắt đầu kiểm kho") |
+| 25.11 | Người đã đếm không chốt | Quản lý Q đếm giúp 1 lô, phiếu lệch → Q bấm Đếm lại & chốt | 403 "Người đã đếm không tự duyệt phiếu kiểm kho này"; chuông của Q không báo phiếu đó; quản lý / admin khác chốt được |
+| 25.12 | Phân quyền theo loại | NVBH mở nháp / phiếu vật tư; KTV mở kiểm mỹ phẩm | 403 "Bạn không phụ trách kiểm loại hàng này" |
+| 25.13 | KTV kiểm vật tư | KTV → menu Chuyên môn → Kiểm vật tư → Bắt đầu kiểm vật tư | Trang chỉ có phần kiểm (không có tab tồn kho / định mức); kỳ theo tháng (vd 2026-12); mỗi lô có đơn vị tính, lô cũ hiện "Tồn đầu kỳ"; không có số hệ thống |
+| 25.14 | Kiểm vật tư lệch | KTV đếm 1 lô thiếu 5 → Gửi | Phiếu KV-... "Lệch, chờ quản lý"; chuông KTV hết "Kiểm vật tư tháng này"; chuông quản lý "Kiểm vật tư lệch cần kiểm tra" |
+| 25.15 | Hao hụt so với định mức | Quản lý → Vật tư & Định mức → Kiểm vật tư tháng → mở phiếu | Bảng Hao hụt: đã xuất theo buổi từ lần kiểm trước, thiếu so với hệ thống, tỷ lệ; trên 5% tô đỏ; KTV không thấy bảng này |
+| 25.16 | Chốt kiểm vật tư | Đếm lại & chốt (số chốt, nguyên nhân, tick) | Lô và tồn vật tư điều chỉnh, phiếu điều chỉnh "Kiểm kho KV-..."; KTV gọi API chốt bị 403 |
 
 ## Ghi lại kết quả
 

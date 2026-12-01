@@ -180,6 +180,19 @@
         ]
       },
       {
+        "id": "kiem-vat-tu",
+        "label": "Kiểm vật tư tháng",
+        "sections": [
+          "Kiểm vật tư hàng tháng"
+        ],
+        "questions": [
+          "Kiểm vật tư hàng tháng làm thế nào?",
+          "Chai đã mở thì đếm thế nào?",
+          "Nhiều KTV chia nhau đếm được không?",
+          "Đếm nhầm lô thì sửa thế nào?"
+        ]
+      },
+      {
         "id": "an-toan",
         "label": "An toàn khi làm thủ thuật",
         "sections": [
@@ -257,12 +270,15 @@
         "sections": [
           "Nhận hàng nhập (biên bản nhận hàng)",
           "Kiểm kho mỹ phẩm hàng tuần",
+          "Nhiều người cùng đếm, lưu nháp kiểm kho",
           "Đề xuất nhập mỹ phẩm, lô hàng khi bán"
         ],
         "questions": [
           "Nhận hàng nhà cung cấp giao tới thế nào?",
           "Hàng giao thiếu hoặc bị móp thì làm gì?",
           "Kiểm kho hàng tuần làm thế nào?",
+          "Đang đếm dở đóng lại có mất số không?",
+          "Hai người chia nhau kiểm kho được không?",
           "Mỹ phẩm sắp hết thì đề xuất nhập ở đâu?"
         ]
       },
@@ -373,6 +389,7 @@
         "sections": [
           "Nhà cung cấp và đơn đặt hàng",
           "Kiểm tra biên bản nhận hàng và kiểm kho",
+          "Kiểm vật tư hàng tháng và hao hụt",
           "Lô hàng, NSX / HSD, hàng hết hạn",
           "Kho, vật tư, đề xuất nhập hàng"
         ],
@@ -380,6 +397,8 @@
           "Đặt hàng nhà cung cấp thế nào?",
           "Biên bản nhận hàng bị lệch thì xử lý ra sao?",
           "Kiểm kho tuần bị lệch thì chốt thế nào?",
+          "Hao hụt vật tư so với định mức xem ở đâu?",
+          "Người đếm vắng thì nhả lô thế nào?",
           "Mỹ phẩm hết hạn thì xử lý thế nào?"
         ]
       }
@@ -434,6 +453,7 @@
         "sections": [
           "Nhà cung cấp và đơn đặt hàng",
           "Kiểm tra biên bản nhận hàng và kiểm kho",
+          "Kiểm vật tư hàng tháng và hao hụt",
           "Lô hàng, NSX / HSD, hàng hết hạn",
           "Kho, vật tư, đề xuất nhập hàng"
         ],
@@ -441,6 +461,8 @@
           "Đặt hàng nhà cung cấp thế nào?",
           "Biên bản nhận hàng bị lệch thì xử lý ra sao?",
           "Kiểm kho tuần bị lệch thì chốt thế nào?",
+          "Hao hụt vật tư so với định mức xem ở đâu?",
+          "Người đếm vắng thì nhả lô thế nào?",
           "Mỹ phẩm hết hạn thì xử lý thế nào?"
         ]
       }
