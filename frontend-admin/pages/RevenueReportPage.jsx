@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Card, Row, Col, DatePicker, Segmented, Table, Button, Space, Alert, Spin, Tag, message } from 'antd';
 import { DownloadOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import axios from 'axios';
+import { API_BASE } from '../config';
 import StackedBarChart from '../components/StackedBarChart';
 import { fetchRevenue, toChartData, SOURCES, GROUPS, groupRow, sumRow, vnd } from '../utils/revenue';
 
@@ -36,6 +38,7 @@ export default function RevenueReportPage() {
   const [data, setData] = useState(null);
   const [prev, setPrev] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [cashiers, setCashiers] = useState([]); // tiền thu sau khám theo nhân viên chốt bill
 
   useEffect(() => {
     setLoading(true);
@@ -44,6 +47,11 @@ export default function RevenueReportPage() {
       .then(([d, p]) => { setData(d); setPrev(p); })
       .catch((e) => message.error(e.response?.data?.message || 'Không tải được báo cáo doanh thu'))
       .finally(() => setLoading(false));
+  }, [range]);
+
+  useEffect(() => {
+    axios.get(`${API_BASE}/api/booking/reports/cashier`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` }, params: { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') } })
+      .then((r) => setCashiers(r.data.data || [])).catch(() => setCashiers([]));
   }, [range]);
 
   const chart = useMemo(() => (data ? toChartData(data.days, range[0], range[1]) : { bars: [] }), [data, range]);
@@ -158,6 +166,21 @@ export default function RevenueReportPage() {
                 </Card>
               </Col>
             </Row>
+            <Card size="small" className="mt-4" title="Tiền thu sau khám theo nhân viên (tiền mặt / chuyển khoản)">
+              <Table size="small" rowKey="cashier_id" pagination={false} dataSource={cashiers} locale={{ emptyText: 'Không có bill nào trong kỳ' }}
+                columns={[
+                  { title: 'Nhân viên', dataIndex: 'name' },
+                  { title: 'Bill', dataIndex: 'bills', align: 'right' },
+                  { title: 'Tiền mặt', dataIndex: 'cash', align: 'right', render: vnd },
+                  { title: 'CK ngân hàng đã khớp', dataIndex: 'transfer_bank', align: 'right', render: vnd },
+                  { title: 'CK xác nhận tay đã đối chiếu', dataIndex: 'transfer_manual_verified', align: 'right', render: vnd },
+                  { title: 'CK chờ đối chiếu', dataIndex: 'transfer_waiting', align: 'right', render: (v) => <span className={v > 0 ? 'text-amber-600' : ''}>{vnd(v)}</span> },
+                  { title: 'CK sai lệch', dataIndex: 'transfer_disputed', align: 'right', render: (v) => <span className={v > 0 ? 'text-red-600 font-semibold' : ''}>{vnd(v)}</span> },
+                  { title: 'CK cũ (chưa đối soát)', dataIndex: 'transfer_legacy', align: 'right', render: vnd },
+                  { title: 'Tổng thu', dataIndex: 'total', align: 'right', render: (v) => <b>{vnd(v)}</b> },
+                ]} />
+              <p className="text-xs text-gray-500 mt-2">Số thu thêm lúc chốt bill (đã trừ cọc). Chuyển khoản "chờ đối chiếu / sai lệch" xem ở Đối soát &amp; hoàn tiền → Thu chuyển khoản xác nhận tay. "CK cũ" là bill chốt trước khi có đối soát.</p>
+            </Card>
             <Alert className="mt-4" type="info" showIcon
               message="Cách tính: doanh thu ghi nhận khi dịch vụ đã thực hiện / hàng đã giao. Tiền cọc của lịch chưa khám là khoản trả trước, chưa tính. Mỹ phẩm kê sau buổi khám nằm trong hoá đơn khám nên chỉ tính 1 lần." />
           </>

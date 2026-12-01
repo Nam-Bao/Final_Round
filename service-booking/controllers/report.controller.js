@@ -150,3 +150,39 @@ exports.getTodayOverview = async (req, res) => {
     res.status(500).json({ message: 'Lỗi server', error: error.message });
   }
 };
+
+// ==========================================
+// [ADMIN/GEN_MANAGER] GET /reports/cashier?from&to — tiền thu sau khám theo nhân viên chốt bill:
+// tiền mặt, chuyển khoản ngân hàng đã báo khớp, chuyển khoản CSKH xác nhận tay (chờ / sai lệch / đã đối chiếu)
+// ==========================================
+const axios = require('axios');
+exports.getCashierReport = async (req, res) => {
+  try {
+    const { from, to } = parseRange(req.query);
+    const rows = await Invoice.findAll({ where: { payment_status: 'PAID', breakdown: { [Op.ne]: null } }, attributes: ['id', 'payment_method', 'breakdown', 'payment_check'], raw: true });
+    const by = {};
+    for (const r of rows) {
+      const b = r.breakdown || {};
+      if (!b.checked_out_at || !b.cashier_id) continue;
+      const at = dayjs(b.checked_out_at);
+      if (at.isBefore(from) || at.isAfter(to)) continue;
+      const amount = Number(b.amount_due_now || 0);
+      const x = by[b.cashier_id] || (by[b.cashier_id] = { cashier_id: b.cashier_id, bills: 0, cash: 0, transfer_bank: 0, transfer_manual_verified: 0, transfer_waiting: 0, transfer_disputed: 0, transfer_legacy: 0 });
+      x.bills += 1;
+      if (r.payment_method !== 'VIETQR') { x.cash += amount; continue; }
+      const pc = r.payment_check;
+      if (!pc) x.transfer_legacy += amount; // chốt trước khi có đối soát: chưa có bằng chứng tiền về
+      else if (pc.method === 'BANK' || pc.verified_by_bank) x.transfer_bank += amount;
+      else if (pc.status === 'VERIFIED') x.transfer_manual_verified += amount;
+      else if (pc.status === 'DISPUTED') x.transfer_disputed += amount;
+      else x.transfer_waiting += amount;
+    }
+    const names = await axios.get(`${process.env.GATEWAY_URL || 'http://localhost:4000'}/api/identity/users/employees`, { headers: { Authorization: req.headers.authorization } })
+      .then((r) => Object.fromEntries((r.data.data || []).map((u) => [u.id, u.Profile?.full_name || u.email]))).catch(() => ({}));
+    const data = Object.values(by).map((x) => ({ ...x, name: names[x.cashier_id] || 'Nhân viên', total: x.cash + x.transfer_bank + x.transfer_manual_verified + x.transfer_waiting + x.transfer_disputed + x.transfer_legacy }))
+      .sort((a, b) => b.total - a.total);
+    res.status(200).json({ data });
+  } catch (error) {
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Lỗi server', error: error.message });
+  }
+};

@@ -225,9 +225,9 @@ Có sẵn: `khang.lm11@glowskin.demo` có một yêu cầu đang chờ duyệt.
 | 7.3 | Duyệt? → Có → Tạo đơn lấy hàng | **Duyệt yêu cầu** → **Tạo đơn GHN lấy hàng** | Trạng thái "GHN đang lấy hàng", có mã vận đơn |
 | 7.4 | Lấy hàng thất bại | Giả lập `returned` (hoặc `cancel`) với mã vận đơn lấy hàng | Quay về "Đã duyệt - chờ tạo GHN" để tạo lại đơn lấy hàng |
 | 7.5 | Đã lấy về kho | Giả lập `delivered` | "Kho đã nhận - chờ kiểm tra" |
-| 7.6 | Hàng hợp lệ? → Không | **Không đạt - Từ chối**, ghi lý do | Yêu cầu bị từ chối, không hoàn tiền |
-| 7.7 | Hợp lệ → Khách chọn đổi hàng | **Đạt - Đổi hàng**, giữ đúng sản phẩm và số lượng, chọn nhập lại kho nếu hàng còn bán được | "Đã đổi"; tạo đơn giao hàng đổi 0đ đi tiếp luồng đóng gói / GHN; tồn kho trừ hàng đổi (cộng lại hàng trả nếu nhập kho); không cộng doanh thu |
-| 7.8 | Hợp lệ → Khách chọn hoàn tiền | **Đạt - Ghi nhận hoàn tiền**, chọn có / không nhập lại kho, nhập mã giao dịch (đơn trả bằng điểm: **Đạt - Hoàn điểm cho khách**, không cần mã) | "Đã hoàn tiền"; nhập kho thì tồn kho tăng; báo cáo doanh thu trừ phần tiền hàng đã hoàn |
+| 7.6 | Hàng hợp lệ? → Không | **Kiểm tra hàng** → Không đạt (ảnh, nhận xét, lý do báo khách) → quản lý **Kiểm tra thực tế** → Không đạt | Yêu cầu bị từ chối; khách nhận email mời chọn nhận lại qua GHN (khách trả ship) hoặc đến lấy trong 30 ngày |
+| 7.7 | Hợp lệ → Khách chọn đổi hàng | **Kiểm tra hàng** → Đạt, có / không **Nhập lại kho** (không nhập kho thì quản lý kiểm tra thực tế trước) → **Đổi hàng**, giữ đúng sản phẩm và số lượng | "Đã đổi"; tạo đơn giao hàng đổi 0đ đi tiếp luồng đóng gói |
+| 7.8 | Hợp lệ → Khách chọn hoàn tiền | **Kiểm tra hàng** → Đạt → **Chốt hoàn tiền**; CSKH vào Đối soát & hoàn tiền → tab **Hoàn tiền hàng trả** → chuyển khoản → **Đã chuyển khoản** (đơn trả bằng điểm: hoàn điểm ngay khi chốt) | "Chờ CSKH chuyển khoản" rồi "Đã hoàn tiền"; khoản hoàn vào mục chờ xác minh để đối chiếu |
 
 ## 8. Chấm công nhân viên (sơ đồ 08)
 
@@ -272,7 +272,7 @@ Có sẵn: một đề xuất nhập vật tư chờ duyệt (vật tư sắp ch
 | 10.3 | Dưới tồn tối thiểu → Chưa có đề xuất | Dùng vật tư tới khi xuống dưới mức tối thiểu | Hệ thống tự tạo đề xuất nhập hàng chờ quản lý duyệt |
 | 10.4 | Dưới tồn tối thiểu → Đã có đề xuất | Dùng tiếp vật tư đó | Không tạo thêm đề xuất trùng |
 | 10.5 | Duyệt? → Không | Quản lý vào **Đề xuất nhập hàng** → **Từ chối** | Đề xuất bị từ chối |
-| 10.6 | Duyệt? → Có → Đặt hàng → Nhận hàng | **Duyệt** → ghi nhà cung cấp, ngày dự kiến → **Đã đặt hàng** → khi hàng về **Nhận hàng**, nhập số lô, hạn dùng, giá nhập | Tồn kho tăng, có lô mới trong **Lô & Kiểm kê**; lô đã hết hạn không cho nhập |
+| 10.6 | Duyệt? → Có → Đặt hàng → Nhận hàng | **Duyệt** → **Nhập hàng & Kiểm kho** → **Đặt hàng** (chọn nhà cung cấp, đơn giá, ngày giao) → NVBH **Nhận hàng**, nhập số lô, NSX, HSD | Đơn đặt hàng gửi email + PDF cho nhà cung cấp; nhận khớp thì có lô mới trong **Lô & Kiểm kê**, tồn kho tăng; lô đã hết hạn không cho nhập (chi tiết ở mục 20) |
 
 ---
 
@@ -464,6 +464,73 @@ Trang **Nhập hàng & Kiểm kho** (quản lý) / **Kho mỹ phẩm** (NVBH). E
 | 20.23 | Kiểm kho khớp | Đếm đúng tất cả | Phiếu tự hoàn tất "Khớp hệ thống" |
 | 20.24 | Hàng hết hạn | Lô mỹ phẩm qua HSD | Tự ngừng bán (trừ tồn bán); tab Lô đến hạn / hết hạn → Hủy hàng (ghi lý do) => lô về 0, có phiếu điều chỉnh |
 | 20.25 | Chuông việc | NVBH / quản lý mở chuông | NVBH: Đơn đặt hàng chờ nhận hàng, Kiểm kho tuần này; quản lý: đề xuất chờ duyệt / chờ đặt hàng, biên bản / kiểm kho cần kiểm tra, lô hết hạn chờ hủy |
+
+## 21. Đăng nhập, đăng ký, quên mật khẩu
+
+| # | Nhánh | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| 21.1 | Đăng ký thiếu họ tên | Trang Đăng ký, bỏ trống họ tên | Báo "Vui lòng nhập đủ email, mật khẩu và họ tên" |
+| 21.2 | Đăng ký hợp lệ | Nhập email mới, mật khẩu, họ tên, SĐT | Tạo tài khoản khách hàng đang hoạt động; mật khẩu lưu dạng băm bcrypt |
+| 21.3 | Email đã dùng | Đăng ký lại bằng email vừa tạo | Báo "Email này đã được sử dụng" |
+| 21.4 | Đăng nhập đúng | Nhập đúng email, mật khẩu | Vào được, nhận token theo vai trò |
+| 21.5 | Sai mật khẩu / email không tồn tại | Nhập sai mật khẩu; nhập email chưa đăng ký | Cùng một thông báo "Email hoặc mật khẩu không chính xác" (không lộ email nào có tài khoản) |
+| 21.6 | Thiếu mật khẩu | Bỏ trống mật khẩu | Báo nhập đủ email và mật khẩu |
+| 21.7 | Tài khoản bị khóa | Quản trị viên khóa tài khoản rồi đăng nhập | Báo "Tài khoản đã bị khóa hoặc ngừng hoạt động" |
+| 21.8 | Sai quá nhiều lần | Đăng nhập sai liên tục hơn 10 lần | Bị chặn 15 phút |
+| 21.9 | Quên mật khẩu: email sai định dạng | Nhập "abc" | Báo email không hợp lệ |
+| 21.10 | Quên mật khẩu: không dò được email | Nhập email có và không có tài khoản | Cùng một câu trả lời; chỉ email có tài khoản nhận mã 6 số (hạn 15 phút); DB chỉ lưu HMAC của mã |
+| 21.11 | Gửi lại mã sớm | Bấm gửi lại trong 60 giây | Không sinh mã mới |
+| 21.12 | Nhập mã sai | Nhập mã sai; nhập mã không đủ 6 số; mật khẩu mới dưới 6 ký tự | Báo lỗi, ghi số lần còn lại; sai 5 lần thì mã bị hủy |
+| 21.13 | Đặt lại mật khẩu | Nhập đúng mã và mật khẩu mới | Đổi được; đăng nhập bằng mật khẩu mới, mật khẩu cũ hết dùng; mã không dùng lại được; email báo mật khẩu vừa đổi |
+
+## 22. Hoàn / trả hàng: hoàn nhiều lần, kiểm tra hàng, CSKH hoàn tiền, hàng lỗi, báo cáo
+
+| # | Nhánh | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| 22.1 | Hoàn nhiều lần | Đơn 350.000đ + ship 44.000đ: hoàn lần 1 chọn đổi hàng (móp vỡ) → giao hàng đổi → khách trả lại đơn đổi, chọn hoàn tiền | Yêu cầu lần 2 ghi "Lần 2", số tiền hoàn 394.000đ (tiền hàng 350.000đ + ship ban đầu 44.000đ), không còn 0đ |
+| 22.2 | Chưa kiểm tra hàng | Kho đã nhận → bấm Đổi hàng / Chốt hoàn tiền khi chưa Kiểm tra hàng | Bị chặn "Hãy Kiểm tra hàng" |
+| 22.3 | Kiểm tra thiếu ảnh / nhận xét | Kiểm tra hàng không chụp ảnh hoặc nhận xét dưới 10 ký tự | Không lưu được |
+| 22.4 | Hàng lỗi không nhập kho | Kiểm tra hàng: Đạt, bỏ chọn Nhập lại kho | "Chờ quản lý kiểm tra"; chuông quản lý "Hàng khách trả cần kiểm tra" |
+| 22.5 | Quản lý kiểm tra | NVBH thử duyệt kết quả của mình; quản lý không tick "đã kiểm tra thực tế" / tick rồi chọn Đạt | NVBH bị chặn; không tick bị chặn; Đạt thì yêu cầu về NVBH đổi hàng / chốt hoàn tiền |
+| 22.6 | Hoàn lần 2 luôn qua quản lý | Kiểm tra hàng của yêu cầu lần 2 (kể cả chọn nhập lại kho) | "Chờ quản lý kiểm tra" với lý do "Hoàn lần 2 trở đi" |
+| 22.7 | CSKH chuyển khoản hoàn | NVBH chốt hoàn tiền → NVBH thử ghi mã giao dịch (API) → CSKH tab Hoàn tiền hàng trả → Đã chuyển khoản (mã < 4 ký tự / hợp lệ) | NVBH bị chặn; mã ngắn bị chặn; hợp lệ thì "Đã hoàn tiền", khoản hoàn đúng số tiền vào Hoàn tiền chờ xác minh; email khách "đang hoàn tiền" và "đã hoàn tiền" |
+| 22.8 | Phí ship | Tạo đơn GHN lấy hàng; giao đơn hàng đổi | Lưu phí GHN shop trả (hiện ở chi tiết yêu cầu và báo cáo); khách không trả phí |
+| 22.9 | Không đạt → gửi trả khách | Quản lý chốt Không đạt → NVBH Gửi trả qua GHN → Khách đã nhận lại hàng | Vận đơn GHN người nhận trả phí, email khách có mã vận đơn và phí; trạng thái trả hàng "Khách đã nhận lại" |
+| 22.10 | Không đạt → khách đến lấy, quá hạn | NVBH chọn Khách đến lấy; quản lý thử hủy khi chưa quá hạn; quá 30 ngày → hủy | Chưa quá hạn bị chặn; quá hạn thì hủy được, ghi "Quá hạn, đã hủy" |
+| 22.11 | Hàng lỗi chờ xử lý | Quản lý → Hàng khách trả → tab Hàng lỗi chờ xử lý → Xử lý (Trả nhà cung cấp / Hủy hàng, ghi chú) | Hiện lô, nhà cung cấp, giá nhập của hàng lỗi; xử lý xong thì rời danh sách; NVBH không xem được |
+| 22.12 | Báo cáo hoàn / trả hàng | Báo cáo → Hoàn / trả hàng, chọn khoảng ngày, xem các tab, Xuất Excel | Từng yêu cầu: lý do, hàng trả, lô / nhà cung cấp, hàng thay thế, tiền hoàn, ship lấy hàng, ship giao đổi, giá vốn hàng lỗi, chi phí phát sinh; theo lý do / sản phẩm (tỷ lệ lỗi) / nhà cung cấp; NVBH không xem được |
+| 22.13 | Yêu cầu mở đã tính sai | Có yêu cầu hoàn đơn đổi đang mở với 0đ → khởi động lại service-commerce | Log "Tính lại tiền hoàn cho N yêu cầu"; số tiền đúng theo đơn gốc |
+
+## 23. Thu tiền sau khám: chuyển khoản, mua thêm sản phẩm, in chứng từ
+
+| # | Nhánh | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| 23.1 | Chuyển khoản: lập bill chờ | Thu tiền khách → chọn Chuyển khoản → Lập bill & hiện mã chuyển khoản | Hiện mã VietQR đúng số tiền, nội dung "HD xxxxxx"; bill chưa chốt (chưa tạo buổi dịch vụ, đơn mỹ phẩm) |
+| 23.2 | Tiền về đúng mã, đủ tiền | Giả lập SePay báo tiền vào nội dung HD xxxxxx, đúng số tiền | Bill tự chốt, màn hình CSKH hiện hộp In phiếu thanh toán; Đối soát ghi "Thu sau khám" đã khớp |
+| 23.3 | Chuyển thiếu rồi chuyển thêm | Lần 1 nội dung HD, thiếu 1.000đ; lần 2 sai nội dung 1.000đ → CSKH "Khách chuyển sai nội dung: chọn giao dịch", chọn 1 khoản / cả 2 khoản | 1 khoản không đủ: bị chặn; đủ 2 khoản: bill chốt, 2 giao dịch thành đã khớp |
+| 23.4 | Ngân hàng chưa báo | CSKH "Ngân hàng chưa báo: xác nhận tay" (mã < 4 ký tự / hợp lệ) | Mã ngắn bị chặn; hợp lệ: bill chốt, khoản thu vào Đối soát → Thu chuyển khoản xác nhận tay "Chờ đối chiếu" |
+| 23.5 | Quản lý đối chiếu | CSKH thử đối chiếu (API); quản lý ghi chú ngắn / đầy đủ → Khớp hoặc Sai lệch | CSKH bị chặn; ghi chú ngắn bị chặn; quản lý lưu được kết quả |
+| 23.6 | Xác nhận tay rồi ngân hàng mới báo | Sau 23.4, giả lập SePay báo đúng nội dung và số tiền | Khoản tự chuyển "Đã đối chiếu" (ngân hàng đã báo khớp) |
+| 23.7 | Bỏ bill chờ | Bỏ bill chờ → thu tiền mặt | Chốt bằng tiền mặt bình thường |
+| 23.8 | Thuốc kê đơn | Mở ô chọn mỹ phẩm; thử thêm thuốc kê đơn bác sĩ không kê (API) | Ô chọn không có thuốc kê đơn bác sĩ chưa kê; API báo "chỉ bán khi bác sĩ kê" |
+| 23.9 | Sàng lọc mục thêm ngoài đơn | Thêm mỹ phẩm ngoài đơn cho khách chưa sàng lọc hôm nay; sau đó có lưu ý Thận trọng | Hiện khung sàng lọc, nút chốt khóa tới khi Xác nhận đã hỏi khách; Thận trọng phải tick đã tư vấn; Chống chỉ định không chốt được |
+| 23.10 | In chứng từ cũ | Hồ sơ khách hàng → chọn hồ sơ → Phiếu thanh toán / Đơn thuốc / Phiếu kết quả khám | In đúng lần khám; phiếu kết quả có chẩn đoán, hướng điều trị, đơn kê, hẹn tái khám, chữ ký bác sĩ |
+| 23.11 | In toàn bộ hồ sơ | Bấm In toàn bộ hồ sơ (chưa tick / tick khách yêu cầu); KTV thử gọi API | Chưa tick không in được; tick: in tất cả lần khám; KTV bị chặn; mỗi lần in ghi người in, thời gian |
+| 23.12 | Báo cáo thu theo nhân viên | Báo cáo doanh thu → bảng Tiền thu sau khám theo nhân viên | Tách tiền mặt, CK ngân hàng đã khớp, CK xác nhận tay đã đối chiếu / chờ / sai lệch |
+
+## 24. Ảnh soi da đúng ô (Chính diện / Má trái / Má phải)
+
+Ngưỡng đo trên 203 ảnh bộ test: `node scripts/face_pose_calibrate.js --sheet` trong service-ai-analysis (ghép ảnh theo nhóm vào `.cache/pose_*.jpg`).
+
+| # | Nhánh | Thao tác | Kết quả mong đợi |
+|---|---|---|---|
+| 24.1 | Ảnh đúng ô | Sàng lọc da AI: ô Chính diện ảnh nhìn thẳng, ô Má trái / Má phải ảnh quay sang hai phía | Không có gợi ý dưới ảnh; bấm phân tích chạy bình thường |
+| 24.2 | Ô má nhưng nhìn thẳng | Đặt ảnh nhìn thẳng vào ô Má trái | Dưới ảnh hiện "Ảnh Má trái đang nhìn thẳng, giống ảnh Chính diện..." |
+| 24.3 | Ô chính diện nhưng quay nghiêng / chụp cận | Đặt ảnh quay nghiêng, rồi ảnh chụp cận một vùng da vào ô Chính diện | Gợi ý "đang quay nghiêng" / "chưa thấy cả khuôn mặt" |
+| 24.4 | Ảnh cận ở ô má | Đặt ảnh chụp cận má (không thấy cả mặt) vào ô Má trái | Không cảnh báo (ảnh cận da hợp lệ) |
+| 24.5 | Hai ảnh má cùng một bên | Chụp cùng một bên má cho cả ô Má trái và Má phải → Phân tích | Hộp hỏi "cùng một bên mặt", lượt CHƯA bị trừ; Hủy để chụp lại, OK để vẫn phân tích |
+| 24.6 | Vẫn phân tích | Ở 24.3 / 24.5 bấm OK | Phân tích chạy, lưu hướng mặt đo được của từng ảnh trong lượt soi |
+| 24.7 | Nhân viên chụp tại quầy | CSKH / bác sĩ soi da hộ khách bằng ảnh chụp cận | Không kiểm tra đúng ô, không chặn |
 
 ## Ghi lại kết quả
 

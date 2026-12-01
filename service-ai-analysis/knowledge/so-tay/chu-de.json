@@ -58,25 +58,32 @@
         "sections": [
           "Thu tiền và chốt hóa đơn sau khám",
           "POLICY:4",
-          "POLICY:9"
+          "POLICY:9",
+          "Thu tiền chuyển khoản sau khám",
+          "In lại chứng từ cũ của khách"
         ],
         "questions": [
           "Số tiền khách phải trả tính thế nào?",
           "Áp voucher cho khách cần làm gì?",
-          "Khách đã tư vấn chuyên gia đến khám được ưu đãi gì?"
+          "Khách đã tư vấn chuyên gia đến khám được ưu đãi gì?",
+          "Khách chuyển khoản sau khám thì làm sao?",
+          "Khách chuyển sai nội dung thì xử lý thế nào?",
+          "In lại hóa đơn, đơn thuốc cũ cho khách ở đâu?"
         ]
       },
       {
         "id": "doi-soat",
         "label": "Đối soát tiền vào",
         "sections": [
-          "Đối soát tiền vào"
+          "Đối soát tiền vào",
+          "Hoàn tiền hàng khách trả"
         ],
         "questions": [
           "Khách chuyển khoản thừa tiền thì làm gì?",
           "Khách chuyển thiếu tiền cọc thì sao?",
           "Tiền về sau khi lịch đã hủy xử lý thế nào?",
-          "Ghi nhận đã hoàn tiền cho khách thế nào?"
+          "Ghi nhận đã hoàn tiền cho khách thế nào?",
+          "Hoàn tiền hàng khách trả làm thế nào?"
         ]
       },
       {
@@ -222,9 +229,11 @@
         ],
         "questions": [
           "Khách muốn trả hàng vì không thích thì sao?",
+          "Kiểm tra hàng khách trả thế nào?",
+          "Khách trả lại hàng đổi thì hoàn bao nhiêu?",
+          "Hàng không đạt thì trả lại khách thế nào?",
           "Hàng khuyến mãi bị lỗi xử lý thế nào?",
-          "Hết hàng để đổi thì làm gì?",
-          "Hoàn tiền cho yêu cầu trả hàng thế nào?"
+          "Hết hàng để đổi thì làm gì?"
         ]
       },
       {
@@ -316,15 +325,30 @@
         ]
       },
       {
+        "id": "hang-tra",
+        "label": "Hàng khách trả & hàng lỗi",
+        "sections": [
+          "Hàng khách trả (hoàn / trả hàng)",
+          "POLICY:8"
+        ],
+        "questions": [
+          "Kiểm tra thực tế hàng khách trả thế nào?",
+          "Hàng lỗi khách trả xử lý ra sao?",
+          "Báo cáo hoàn trả hàng xem được gì?"
+        ]
+      },
+      {
         "id": "tien",
         "label": "Đối chiếu hoàn tiền",
         "sections": [
           "Đối chiếu hoàn tiền",
-          "Đối soát tiền vào"
+          "Đối soát tiền vào",
+          "Đối chiếu tiền thu chuyển khoản sau khám"
         ],
         "questions": [
           "Hoàn tiền quá 24 giờ chưa khớp thì làm gì?",
-          "Đối chiếu khoản hoàn tiền thế nào?"
+          "Đối chiếu khoản hoàn tiền thế nào?",
+          "Đối chiếu khoản CSKH xác nhận tay thế nào?"
         ]
       },
       {
@@ -362,15 +386,30 @@
     ],
     "ADMIN": [
       {
+        "id": "hang-tra",
+        "label": "Hàng khách trả & hàng lỗi",
+        "sections": [
+          "Hàng khách trả (hoàn / trả hàng)",
+          "POLICY:8"
+        ],
+        "questions": [
+          "Kiểm tra thực tế hàng khách trả thế nào?",
+          "Hàng lỗi khách trả xử lý ra sao?",
+          "Báo cáo hoàn trả hàng xem được gì?"
+        ]
+      },
+      {
         "id": "tien",
         "label": "Đối chiếu hoàn tiền",
         "sections": [
           "Đối chiếu hoàn tiền",
-          "Đối soát tiền vào"
+          "Đối soát tiền vào",
+          "Đối chiếu tiền thu chuyển khoản sau khám"
         ],
         "questions": [
           "Hoàn tiền quá 24 giờ chưa khớp thì làm gì?",
-          "Đối chiếu khoản hoàn tiền thế nào?"
+          "Đối chiếu khoản hoàn tiền thế nào?",
+          "Đối chiếu khoản CSKH xác nhận tay thế nào?"
         ]
       },
       {

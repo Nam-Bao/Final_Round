@@ -8,6 +8,7 @@ import { API_BASE } from '../config';
 
 const { Text } = Typography;
 const API = `${API_BASE}/api/booking/bank-transactions`;
+const RETURNS_API = `${API_BASE}/api/commerce/returns`;
 const headers = () => ({ Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` });
 const money = (n) => `${Number(n || 0).toLocaleString('vi-VN')} đ`;
 const currentUser = () => { try { return JSON.parse(sessionStorage.getItem('admin_user') || '{}') || {}; } catch { return {}; } };
@@ -19,7 +20,8 @@ const STATUS = {
   MATCHED: { color: 'green', text: 'Đã khớp' },
   RESOLVED: { color: 'blue', text: 'Đã xử lý' },
 };
-const CODE_TYPE = { APPOINTMENT: 'Cọc khám', CONSULTATION: 'Cọc tư vấn', ORDER: 'Đơn mỹ phẩm', NONE: 'Không có mã' };
+const CODE_TYPE = { APPOINTMENT: 'Cọc khám', CONSULTATION: 'Cọc tư vấn', ORDER: 'Đơn mỹ phẩm', CHECKOUT: 'Thu sau khám', NONE: 'Không có mã' };
+const RECEIPT_STATUS = { WAITING: { color: 'orange', text: 'Chờ đối chiếu sao kê' }, DISPUTED: { color: 'red', text: 'Sai lệch, chưa thấy tiền về' }, VERIFIED: { color: 'green', text: 'Đã đối chiếu' } };
 const ACTION = { REFUNDED: 'Đã hoàn tiền cho khách', MANUAL: 'Đã xử lý tay cho khách', IGNORED: 'Không phải tiền của khách' };
 const REFUND_SOURCE = { BANK_TX: 'Đối soát tiền vào', APPOINTMENT: 'Hoàn cọc khám', CONSULTATION: 'Hoàn cọc tư vấn', ORDER: 'Đơn mỹ phẩm hủy', RETURN: 'Hoàn trả hàng' };
 const REFUND_STATUS = {
@@ -58,6 +60,73 @@ export default function BankTransactionsPage() {
   const [reviewing, setReviewing] = useState(null);
   const [review, setReview] = useState({ result: 'VERIFIED', note: '' });
   const refundTab = tab.startsWith('REFUND_');
+  // Hoàn tiền hàng trả: NVBH đã chốt hàng đạt, CSKH chuyển khoản rồi ghi mã giao dịch
+  const returnTab = tab === 'RETURN_REFUND';
+  // Thu chuyển khoản sau khám CSKH xác nhận tay (ngân hàng chưa báo): quản lý đối chiếu sao kê
+  const receiptTab = tab.startsWith('RECEIPT_');
+  const [receipts, setReceipts] = useState([]);
+  const [receiptOpen, setReceiptOpen] = useState(0);
+  const [checking, setChecking] = useState(null);
+  const [check, setCheck] = useState({ result: 'VERIFIED', note: '' });
+  const loadReceipts = useCallback(() => axios.get(`${API}/manual-receipts`, { headers: headers(), params: { status: tab === 'RECEIPT_DONE' ? 'DONE' : 'WAITING' } })
+    .then((r) => { setReceipts(r.data.data || []); setReceiptOpen(r.data.open || 0); }).catch(() => {}), [tab]);
+  useEffect(() => { loadReceipts(); }, [loadReceipts]);
+  useLiveRefresh(['appointments', 'bank'], loadReceipts);
+  const submitCheck = async () => {
+    try {
+      const res = await axios.put(`${API}/manual-receipts/${checking.id}/review`, check, { headers: headers() });
+      message.success(res.data.message);
+      setChecking(null);
+      loadReceipts();
+    } catch (err) { message.error(err.response?.data?.message || 'Không lưu được'); }
+  };
+  const receiptColumns = [
+    { title: 'Xác nhận lúc', dataIndex: 'at', width: 140, render: (v, r) => <><div>{dayjs(v).format('HH:mm DD/MM/YYYY')}</div><div className="text-xs text-gray-500">{r.by_name || 'CSKH'}</div></> },
+    { title: 'Số tiền', dataIndex: 'amount', width: 110, align: 'right', render: (v) => <b>{money(v)}</b> },
+    { title: 'Khách hàng', key: 'c', width: 190, render: (_, r) => <CustomerCell customer={r.customer} /> },
+    { title: 'Nội dung / mã GD', key: 'ref', width: 200, render: (_, r) => <div className="text-xs">Nội dung đúng: <b>{r.content}</b><div>Mã GD CSKH nhập: {r.bank_ref}</div></div> },
+    {
+      title: 'Đối chiếu', key: 's', width: 230,
+      render: (_, r) => <><Tag color={RECEIPT_STATUS[r.status]?.color}>{RECEIPT_STATUS[r.status]?.text}</Tag>{r.verified_by_bank && <div className="text-xs text-gray-500">Ngân hàng đã báo khớp</div>}{r.review_note && <div className="text-xs text-gray-500 mt-1">{r.reviewed_by_name || 'Quản lý'}: {r.review_note}</div>}</>,
+    },
+    ...(isManager ? [{
+      title: '', key: 'a', width: 90, fixed: 'right',
+      render: (_, r) => r.status !== 'VERIFIED' && <Button size="small" onClick={() => { setChecking(r); setCheck({ result: 'VERIFIED', note: '' }); }}>Đối chiếu</Button>,
+    }] : []),
+  ];
+  const [returnQueue, setReturnQueue] = useState([]);
+  const [paying, setPaying] = useState(null);
+  const [payRef, setPayRef] = useState('');
+  const loadReturns = useCallback(() => axios.get(`${RETURNS_API}/refund-queue`, { headers: headers() })
+    .then((r) => setReturnQueue(r.data.data || [])).catch(() => {}), []);
+  useEffect(() => { loadReturns(); }, [loadReturns]);
+  useLiveRefresh(['returns'], loadReturns);
+  const submitPay = async () => {
+    try {
+      const res = await axios.put(`${RETURNS_API}/admin/${paying.id}/refund`, { refund_ref: payRef }, { headers: headers() });
+      message.success(res.data.message);
+      setPaying(null);
+      loadReturns();
+    } catch (err) { message.error(err.response?.data?.message || 'Không lưu được'); }
+  };
+  const me = currentUser();
+  const returnColumns = [
+    { title: 'Chốt lúc', dataIndex: 'refund_requested_at', width: 130, render: (v) => (v ? dayjs(v).format('HH:mm DD/MM/YYYY') : '') },
+    { title: 'Đơn', key: 'o', width: 120, render: (_, r) => <b>#{String(r.order_id).slice(0, 8).toUpperCase()}{r.round >= 2 ? ` (lần ${r.round})` : ''}</b> },
+    { title: 'Khách', key: 'c', width: 170, render: (_, r) => <div className="text-sm"><b>{r.Order?.recipient_name}</b><div><Text copyable>{r.Order?.shipping_phone}</Text></div></div> },
+    { title: 'Hàng trả', key: 'i', width: 220, render: (_, r) => (r.items || []).map((i) => <div key={i.order_detail_id} className="text-xs">{i.name} x{i.quantity}</div>) },
+    {
+      title: 'Số tiền hoàn', key: 'm', width: 150, align: 'right',
+      render: (_, r) => <><b>{money(r.refund_amount)}</b>{Number(r.refund_shipping) > 0 && <div className="text-xs text-gray-500">gồm ship {money(r.refund_shipping)}</div>}</>,
+    },
+    { title: 'Tài khoản khách', key: 'a', width: 220, render: (_, r) => <div className="text-xs">{r.bank_name} · <Text copyable>{r.bank_account}</Text> · {r.bank_holder}</div> },
+    {
+      title: '', key: 'x', width: 150, fixed: 'right',
+      render: (_, r) => (r.refund_requested_by === me.id
+        ? <span className="text-xs text-gray-500">Bạn đã chốt, người khác chuyển</span>
+        : <Button size="small" type="primary" onClick={() => { setPaying(r); setPayRef(''); }}>Đã chuyển khoản</Button>),
+    },
+  ];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,7 +134,7 @@ export default function BankTransactionsPage() {
       const [res, refunds] = await Promise.all([
         refundTab
           ? axios.get(`${API}/refunds`, { headers: headers(), params: { status: tab === 'REFUND_VERIFIED' ? 'VERIFIED' : 'OPEN' } })
-          : axios.get(API, { headers: headers(), params: { status: tab } }),
+          : axios.get(API, { headers: headers(), params: { status: returnTab || receiptTab ? 'OPEN' : tab } }),
         refundTab ? null : axios.get(`${API}/refunds`, { headers: headers(), params: { status: 'OPEN' } }).catch(() => null),
       ]);
       setRows(res.data.data || []);
@@ -73,7 +142,7 @@ export default function BankTransactionsPage() {
       else { setOpen(res.data.open || 0); if (refunds) setRefundOpen(refunds.data.open || 0); }
     } catch (err) { message.error(err.response?.data?.message || 'Không tải được giao dịch'); }
     finally { setLoading(false); }
-  }, [tab, refundTab]);
+  }, [tab, refundTab, returnTab, receiptTab]);
 
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(['bank'], load);
@@ -190,10 +259,45 @@ export default function BankTransactionsPage() {
         className="mb-3" value={tab} onChange={setTab}
         options={[
           { value: 'OPEN', label: `Tiền vào chưa xử lý (${open})` }, { value: 'RESOLVED', label: 'Đã xử lý' }, { value: 'MATCHED', label: 'Đã khớp tự động' },
+          { value: 'RETURN_REFUND', label: `Hoàn tiền hàng trả (${returnQueue.length})` },
+          { value: 'RECEIPT_WAITING', label: `Thu chuyển khoản xác nhận tay (${receiptOpen})` },
           { value: 'REFUND_OPEN', label: `Hoàn tiền chờ xác minh (${refundOpen})` }, { value: 'REFUND_VERIFIED', label: 'Hoàn tiền đã xác minh' },
         ]}
       />
-      <Table rowKey="id" loading={loading} dataSource={rows} pagination={{ pageSize: 15 }} scroll={{ x: 1100 }} columns={refundTab ? refundColumns : txColumns} />
+      {receiptTab ? (
+        <>
+          <Alert className="mb-3" type="info" showIcon message="CSKH đã chốt bill sau khám theo xác nhận tay (ngân hàng chưa báo tiền về)"
+            description={isManager ? 'Mở sao kê tài khoản phòng khám: thấy khoản tiền vào đúng số tiền thì xác nhận khớp; không thấy thì đánh dấu sai lệch và yêu cầu CSKH kiểm tra với khách. Ngân hàng báo sau đúng nội dung và số tiền thì tự khớp.' : 'Khoản này chờ quản lý đối chiếu sao kê.'} />
+          <Segmented className="mb-3" size="small" value={tab} onChange={setTab} options={[{ value: 'RECEIPT_WAITING', label: 'Chờ đối chiếu / sai lệch' }, { value: 'RECEIPT_DONE', label: 'Đã đối chiếu' }]} />
+          <Table rowKey="id" dataSource={receipts} pagination={{ pageSize: 15 }} scroll={{ x: 1000 }} columns={receiptColumns} locale={{ emptyText: 'Không có khoản thu xác nhận tay' }} />
+        </>
+      ) : returnTab ? (
+        <>
+          <Alert className="mb-3" type="info" showIcon message="Hàng khách trả đã được kiểm tra đạt, NVBH đã chốt hoàn tiền" description="Chuyển khoản đúng số tiền với nội dung HOAN + mã hiện trong hộp thoại, rồi ghi mã giao dịch. Khoản hoàn chuyển sang mục Hoàn tiền chờ xác minh để đối chiếu với tiền ra của ngân hàng." />
+          <Table rowKey="id" dataSource={returnQueue} pagination={{ pageSize: 15 }} scroll={{ x: 1100 }} columns={returnColumns} locale={{ emptyText: 'Không có khoản hoàn tiền hàng trả chờ chuyển' }} />
+        </>
+      ) : (
+        <Table rowKey="id" loading={loading} dataSource={rows} pagination={{ pageSize: 15 }} scroll={{ x: 1100 }} columns={refundTab ? refundColumns : txColumns} />
+      )}
+
+      <Modal title="Đối chiếu khoản thu chuyển khoản" open={!!checking} onCancel={() => setChecking(null)} onOk={submitCheck} okText="Lưu" cancelText="Đóng" destroyOnHidden>
+        <p className="mb-2"><b>{money(checking?.amount)}</b>, nội dung đúng <b>{checking?.content}</b>, mã GD CSKH nhập {checking?.bank_ref}.</p>
+        <Radio.Group className="flex flex-col gap-1 mb-3" value={check.result} onChange={(e) => setCheck({ ...check, result: e.target.value })}>
+          <Radio value="VERIFIED">Sao kê có khoản tiền vào này (xác nhận khớp)</Radio>
+          <Radio value="DISPUTED">Không thấy tiền vào (đánh dấu sai lệch)</Radio>
+        </Radio.Group>
+        <Input.TextArea rows={3} maxLength={500} placeholder="Ghi rõ đã đối chiếu thế nào (ít nhất 10 ký tự)" value={check.note} onChange={(e) => setCheck({ ...check, note: e.target.value })} />
+      </Modal>
+
+      <Modal title="Ghi nhận đã chuyển khoản hoàn tiền hàng trả" open={!!paying} onCancel={() => setPaying(null)} onOk={submitPay} okText="Xác nhận đã hoàn tiền" cancelText="Đóng" destroyOnHidden>
+        {paying && (
+          <>
+            <RefundTransferNote sourceId={paying.id} amount={paying.refund_amount} />
+            <p className="text-sm mb-2">Tài khoản khách: <b>{paying.bank_name} · {paying.bank_account} · {paying.bank_holder}</b></p>
+            <Input maxLength={50} placeholder="Mã giao dịch chuyển khoản (bắt buộc)" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+          </>
+        )}
+      </Modal>
 
       <Modal title="Xử lý khoản tiền" open={!!resolving} onCancel={() => setResolving(null)} onOk={submit} okText="Lưu" cancelText="Đóng" destroyOnHidden>
         <p className="mb-1"><b>{money(resolving?.amount)}</b> <Text type="secondary">{resolving?.content}</Text></p>

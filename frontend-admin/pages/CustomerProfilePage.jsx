@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Row, Col, Card, Collapse, Avatar, Typography, Input, Space, Tag, Timeline, Descriptions, Spin, Empty, Image } from 'antd';
-import { UserOutlined, SearchOutlined, HistoryOutlined, MedicineBoxOutlined, PictureOutlined, ScissorOutlined, ShoppingOutlined } from '@ant-design/icons';
+import { Row, Col, Card, Collapse, Avatar, Typography, Input, Space, Tag, Timeline, Descriptions, Spin, Empty, Image, Button, Modal, Checkbox } from 'antd';
+import { UserOutlined, SearchOutlined, HistoryOutlined, MedicineBoxOutlined, PictureOutlined, ScissorOutlined, ShoppingOutlined, PrinterOutlined } from '@ant-design/icons';
+import { openPrint } from '../utils/print';
 import axios from 'axios';
 import dayjs from 'dayjs';
 import { API_BASE } from '../config';
@@ -17,6 +18,9 @@ export default function CustomerProfilePage() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [catalogs, setCatalogs] = useState({ services: [], packages: [], products: [] });
+  // In toàn bộ hồ sơ: dữ liệu y tế nhạy cảm, chỉ in khi chính khách / người giám hộ yêu cầu (CSKH tick xác nhận)
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [recordAsked, setRecordAsked] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -67,7 +71,7 @@ export default function CustomerProfilePage() {
       const combinedHistory = [
         ...medData.map(r => {
           const apt = aptData.find(a => a.id === r.appointment_id);
-          return { type: 'EXAM', date: r.exam_date, data: { ...r, prescribed_services: apt?.prescribed_services, prescribed_packages: apt?.prescribed_packages, prescribed_medicines: apt?.prescribed_medicines }, id: `exam_${r.id}` }
+          return { type: 'EXAM', date: r.exam_date, data: { ...r, apt_status: apt?.status, prescribed_services: apt?.prescribed_services, prescribed_packages: apt?.prescribed_packages, prescribed_medicines: apt?.prescribed_medicines }, id: `exam_${r.id}` }
         }),
         ...sessionData.map(s => ({ type: 'TREATMENT', date: s.session_date, data: s, id: `session_${s.id}` }))
       ].sort((a, b) => dayjs(b.date).valueOf() - dayjs(a.date).valueOf());
@@ -104,6 +108,15 @@ export default function CustomerProfilePage() {
                   return `${catalogs.products.find(p => p.id === id)?.name || 'Sản phẩm'} x${typeof m === 'string' ? 1 : m?.quantity || 1}`;
                 }).join(', ')}</div>}
               </div>
+            )}
+
+            {/* In lại chứng từ của lần khám: phiếu thanh toán (đã chốt bill), đơn thuốc, phiếu kết quả khám */}
+            {record.appointment_id && ['WAITING_FOR_SALE', 'COMPLETED'].includes(record.apt_status) && (
+              <Space wrap className="mt-3">
+                {record.apt_status === 'COMPLETED' && <Button size="small" icon={<PrinterOutlined />} onClick={() => openPrint('invoice', record.appointment_id)}>Phiếu thanh toán</Button>}
+                <Button size="small" icon={<PrinterOutlined />} onClick={() => openPrint('prescription', record.appointment_id)}>Đơn thuốc</Button>
+                <Button size="small" icon={<PrinterOutlined />} onClick={() => openPrint('result', record.appointment_id)}>Phiếu kết quả khám</Button>
+              </Space>
             )}
 
             <div className="mt-3 pt-3 border-t">
@@ -168,12 +181,17 @@ export default function CustomerProfilePage() {
             <div className="flex-1 flex flex-col items-center justify-center text-gray-400"><HistoryOutlined className="text-6xl mb-4" /><Title level={4} type="secondary">Chưa chọn hồ sơ</Title></div>
           ) : (
             <div className="flex-1 flex flex-col overflow-hidden">
-               <div className="p-4 bg-white border-b shadow-sm flex justify-between items-center"><Title level={4} className="m-0 text-gray-800">Hồ sơ: {selectedProfile.full_name}</Title><Tag color="blue">Tổng: {history.length} lượt tương tác</Tag></div>
+               <div className="p-4 bg-white border-b shadow-sm flex justify-between items-center"><Title level={4} className="m-0 text-gray-800">Hồ sơ: {selectedProfile.full_name}</Title><Space><Tag color="blue">Tổng: {history.length} lượt tương tác</Tag><Button size="small" icon={<PrinterOutlined />} disabled={!history.some((h) => h.type === 'EXAM')} onClick={() => { setRecordAsked(false); setRecordOpen(true); }}>In toàn bộ hồ sơ</Button></Space></div>
                <div className="flex-1 p-6 overflow-y-auto bg-gray-50"><Spin spinning={loading}>{history.length > 0 ? <Timeline mode="left" items={timelineItems} /> : <Empty description="Hồ sơ chưa có lịch sử" />}</Spin></div>
             </div>
           )}
         </Card>
       </Col>
+      <Modal title="In toàn bộ hồ sơ khám" open={recordOpen} onCancel={() => setRecordOpen(false)} cancelText="Đóng" okText="In"
+        okButtonProps={{ disabled: !recordAsked }} onOk={() => { openPrint('record', selectedProfile.id, 'requested=1'); setRecordOpen(false); }}>
+        <p className="text-sm mb-2">In kết quả của mọi lần khám (chẩn đoán, đơn thuốc, chỉ định, hẹn tái khám). Mỗi lần in được ghi lại người in và thời gian.</p>
+        <Checkbox checked={recordAsked} onChange={(e) => setRecordAsked(e.target.checked)}>Khách (hoặc người giám hộ) trực tiếp yêu cầu in toàn bộ hồ sơ</Checkbox>
+      </Modal>
     </Row>
   );
 }

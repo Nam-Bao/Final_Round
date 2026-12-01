@@ -118,16 +118,20 @@ const severityOf = (level, count) => {
 };
 const qualityOf = (q) => (q ? { ...q.metrics, problems: q.problems, ignored: !q.ok } : null);
 
+// Tải ảnh 1 lần, dùng chung cho đo chất lượng và kiểm tra hướng mặt; lỗi thì null
+const fetchImage = (u) => axios.get(u, { responseType: 'arraybuffer', timeout: 20000, maxContentLength: 15 * 1024 * 1024 })
+  .then((r) => Buffer.from(r.data)).catch((e) => { console.error('[Ảnh soi da] không tải được:', e.message); return null; });
 // Đo chất lượng từng ảnh (tối / mờ / cháy sáng); không đo được thì null
-const measureQualities = (sent) => Promise.all(sent.map(async (u) => {
-  try {
-    const img = await axios.get(u, { responseType: 'arraybuffer', timeout: 20000, maxContentLength: 15 * 1024 * 1024 });
-    return await imageQuality.check(Buffer.from(img.data), cfg.imageQuality);
-  } catch (e) {
-    console.error('[Chất lượng ảnh] không đo được:', e.message);
-    return null;
-  }
-}));
+const measureQualities = async (sent, buffers) => {
+  const bufs = buffers || await Promise.all(sent.map(fetchImage));
+  return Promise.all(bufs.map(async (b) => {
+    if (!b) return null;
+    try { return await imageQuality.check(b, cfg.imageQuality); } catch (e) { console.error('[Chất lượng ảnh] không đo được:', e.message); return null; }
+  }));
+};
+// Hướng mặt từng ảnh (đúng ô Chính diện / Má trái / Má phải); lỗi thì null (không chặn)
+const facePose = require('../services/facePose');
+const measurePoses = (buffers) => Promise.all(buffers.map((b) => (b ? facePose.poseOf(b).catch((e) => { console.error('[Hướng mặt] lỗi:', e.message); return null; }) : null)));
 
 // Khoanh vùng cả lượt soi (song song từng ảnh) => kết luận nhóm, mức độ (thang Hayashi, ảnh nhiều mụn viêm nhất), 3 trạng thái
 const detectSession = async (sent) => {
@@ -157,10 +161,12 @@ const detectSession = async (sent) => {
 };
 
 // Bản ghi images + parsed_metrics của 1 lượt soi
-const sessionRecord = (images, det, qualities, ai_summary) => ({
+const sessionRecord = (images, det, qualities, ai_summary, poses = []) => ({
   image_url: images[0].url, // ảnh đại diện (danh sách, bản ghi cũ chỉ có 1 ảnh)
   images: images.map((im, i) => ({
     url: im.url, angle: im.angle, image_size: det.results[i].imgSize, inflammatory_count: det.perImageCount[i], quality: qualityOf(qualities[i]),
+    // Hướng mặt đo được (FRONT / TURNED / UNSURE / NONE); khách chọn "vẫn phân tích" thì ảnh có thể không đúng ô
+    pose: poses[i] ? { pose: poses[i].pose, yaw: poses[i].yaw, score: poses[i].score } : null,
   })),
   parsed_metrics: {
     skin_age: null,
@@ -183,6 +189,26 @@ exports.ANGLES = ANGLES;
 exports.isAllowedUrl = isAllowedUrl;
 exports.optimizeUrl = optimizeUrl;
 exports.measureQualities = measureQualities;
+
+// [Khách / khách vãng lai] POST /ai/photo-check { url, angle } — kiểm tra ngay khi tải ảnh vào 1 ô: chất lượng + đúng ô.
+// Không gọi model, không tính lượt; chỉ để hiện gợi ý dưới ảnh (lúc phân tích server kiểm tra lại cả lượt).
+exports.photoCheck = async (req, res) => {
+  try {
+    const url = String(req.body?.url || '');
+    const angle = ANGLES[req.body?.angle] ? req.body.angle : 'front';
+    if (!isAllowedUrl(url)) return res.status(400).json({ success: false, message: 'URL ảnh không hợp lệ' });
+    const buffer = await fetchImage(optimizeUrl(url));
+    if (!buffer) return res.status(200).json({ success: true, data: { warnings: [], quality: [] } });
+    const [quality, pose] = await Promise.all([
+      imageQuality.check(buffer, cfg.imageQuality).catch(() => null),
+      facePose.poseOf(buffer).catch(() => null),
+    ]);
+    const warnings = facePose.warningsOf([{ url, angle }], [pose]).map((w) => w.message);
+    res.status(200).json({ success: true, data: { pose: pose?.pose || null, warnings, quality: quality && !quality.ok ? quality.problems.map((p) => imageQuality.MESSAGES[p]) : [] } });
+  } catch (error) {
+    res.status(200).json({ success: true, data: { warnings: [], quality: [] } }); // kiểm tra phụ: lỗi thì bỏ qua, không chặn khách
+  }
+};
 exports.detectSession = detectSession;
 exports.sessionRecord = sessionRecord;
 
@@ -225,7 +251,8 @@ exports.analyzeFace = async (req, res) => {
     const sent = images.map((im) => optimizeUrl(im.url));
 
     // 0) Ảnh tối / mờ / cháy sáng: báo khách chụp lại trước khi gọi model (không trừ lượt). Khách vẫn có thể chọn "vẫn phân tích".
-    const qualities = await measureQualities(sent);
+    const buffers = await Promise.all(sent.map(fetchImage));
+    const qualities = await measureQualities(sent, buffers);
     const bad = qualities.map((q, i) => (q && !q.ok ? { index: i, angle: images[i].angle, problems: q.problems } : null)).filter(Boolean);
     if (bad.length && req.body.ignore_quality !== true) {
       const describe = (b) => `${images.length > 1 ? `Ảnh ${ANGLES[b.angle].toLowerCase()}: ` : ''}${b.problems.map((p) => imageQuality.MESSAGES[p]).join(', ')}`;
@@ -233,6 +260,15 @@ exports.analyzeFace = async (req, res) => {
         success: false, code: 'IMAGE_QUALITY', images: bad, problems: [...new Set(bad.flatMap((b) => b.problems))],
         message: `${bad.map(describe).join('. ')}. Hãy chụp lại nơi đủ sáng, giữ máy chắc tay và lấy nét vào da mặt.`,
       });
+    }
+
+    // 0b) Ảnh có đúng ô không (khách tự chụp; ảnh nhân viên chụp tại quầy thường chụp cận nên không kiểm tra).
+    //     Chỉ cảnh báo, chưa trừ lượt: khách chụp lại hoặc chọn "vẫn phân tích" (ảnh cận da, mặt bị che vẫn phân tích được)
+    const selfShot = !req.user || req.user.role === 'CUSTOMER';
+    const poses = selfShot ? await measurePoses(buffers) : [];
+    const poseWarnings = selfShot ? facePose.warningsOf(images, poses) : [];
+    if (poseWarnings.length && req.body.confirm_pose !== true) {
+      return res.status(422).json({ success: false, code: 'POSE_CHECK', images: poseWarnings, message: `${poseWarnings.map((w) => w.message).join('. ')}.` });
     }
 
     // 1) Khoanh vùng cả lượt soi, kết luận nhóm, mức độ
@@ -255,7 +291,7 @@ exports.analyzeFace = async (req, res) => {
       patient_profile_id,
       client_ip: req.ip,
       source: 'web',
-      ...sessionRecord(images, det, qualities, ai_summary),
+      ...sessionRecord(images, det, qualities, ai_summary, poses),
       provider: 'Roboflow',
       status: 'success',
       consent: {

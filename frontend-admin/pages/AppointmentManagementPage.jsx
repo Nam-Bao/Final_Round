@@ -400,6 +400,7 @@ export default function AppointmentManagementPage() {
         {editingAppointment && ['WAITING_FOR_SALE', 'COMPLETED'].includes(editingAppointment.status) && (
           <Space className="mb-4" wrap>
             <Button icon={<PrinterOutlined />} onClick={() => openPrint('prescription', editingAppointment.id)}>In đơn thuốc</Button>
+            <Button icon={<PrinterOutlined />} onClick={() => openPrint('result', editingAppointment.id)}>Phiếu kết quả khám</Button>
             {editingAppointment.status === 'COMPLETED' && <Button type="primary" ghost icon={<PrinterOutlined />} onClick={() => openPrint('invoice', editingAppointment.id)}>In phiếu thanh toán</Button>}
           </Space>
         )}

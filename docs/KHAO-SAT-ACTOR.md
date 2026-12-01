@@ -16,6 +16,7 @@ Phòng khám trong đề tài là **giả định**. Các câu trả lời dư�
 | 8 | Kiểm soát an toàn khi kê đơn? | Có danh sách chống chỉ định (mang thai, cho con bú, isotretinoin...) do bác sĩ thống nhất, có nguồn y khoa, quản lý duyệt; hệ thống tự cảnh báo khi kê. | Quy tắc an toàn: soạn → bác sĩ xem xét → duyệt |
 | 9 | Có muốn dùng AI không, ở mức nào? | Có, nhưng AI chỉ hỗ trợ, bác sĩ quyết định. AI phải trả lời đúng giá và chính sách của phòng khám, không được bịa. | Chatbot RAG có nguồn, AI rà soát đơn trích quy tắc |
 | 10 | Mã giảm giá nội bộ quản lý thế nào? | Mã cho khách đặc biệt (vd đã tư vấn chuyên gia) không công khai; nhân viên áp phải chụp ảnh xác thực; quản lý xem lịch sử áp. | Voucher nội bộ + ảnh xác thực + lịch sử áp |
+| 11 | Mua hàng từ nhà cung cấp và kiểm kho thế nào? | Nhân viên đề xuất, quản lý duyệt rồi đặt hàng nhà cung cấp qua email; khi hàng về phải đếm, ghi số lô, hạn dùng; giao thiếu, hàng lỗi thì quản lý kiểm tra trước khi nhập. Mỗi tuần kiểm kho, lệch dù 1 sản phẩm cũng phải xem lại. | Nhà cung cấp, đơn đặt hàng gửi email + PDF, biên bản nhận hàng, kiểm kho tuần |
 
 ## 2. Bác sĩ da liễu
 
@@ -61,6 +62,7 @@ Phòng khám trong đề tài là **giả định**. Các câu trả lời dư�
 | 3 | Bán tại quầy có cần lưu ý gì? | Một số sản phẩm có hoạt chất không dùng được khi mang thai / cho con bú, phải hỏi khách trước khi bán. | Sàng lọc an toàn tại quầy |
 | 4 | Tư vấn sản phẩm cho khách mới gặp khó khăn gì? | Nhiều sản phẩm, khó nhớ loại da phù hợp, thành phần và hàng còn trong kho. | Gợi ý sản phẩm theo nhu cầu (AI), lọc theo quy tắc an toàn |
 | 5 | Khách muốn trả bằng điểm tích lũy? | Cho phép nếu đủ điểm cho cả đơn, tính theo giá niêm yết, không dùng kèm mã giảm giá. | Thanh toán bằng Điểm GlowSkin |
+| 6 | Nhận hàng nhập và kiểm kho mỹ phẩm làm thế nào? | Đối chiếu phiếu giao với đơn đặt, đếm số lượng, xem bao bì, nhãn phụ, ghi số lô, ngày sản xuất, hạn dùng; hàng cận hạn hoặc lỗi thì chụp ảnh báo quản lý. Cuối tuần đếm lại từng lô trên kệ. | Nhận hàng theo lô, biên bản nhận hàng, kiểm kho tuần (đếm mù) |
 
 ## 6. Chuyên gia tư vấn (thỉnh giảng)
 

@@ -40,8 +40,19 @@ Quy trình của Chăm sóc khách hàng (CSKH).
 - Số phải thu = tổng hóa đơn - voucher (nếu có) - tiền cọc đã trả. Cọc chỉ trừ một lần.
 - Áp voucher: nhập mã → Áp dụng → bắt buộc tải ảnh xác thực, chưa có ảnh thì nút thu tiền bị khóa.
 - Khách đã tư vấn chuyên gia online rồi đến khám: được ưu đãi bằng voucher nội bộ (mã lưu hành nội bộ, khách không tự nhập được) trên tổng hóa đơn sau khám (phí khám, dịch vụ, gói, mỹ phẩm). CSKH kiểm tra khung Lịch sử tư vấn chuyên gia ở trang Thu tiền khách, nhập mã nội bộ, chụp lịch sử tư vấn khách cho xem làm ảnh xác thực. Phí tư vấn không trừ vào phí khám.
-- Thêm mục ngoài đơn bác sĩ mà mục đó Chống chỉ định với khách thì không chốt được hóa đơn.
+- Khách mua thêm (mục ngoài đơn bác sĩ, có nhãn "Thêm ngoài đơn BS"): ô chọn chỉ có mỹ phẩm bán lẻ, thuốc cần kê đơn chỉ hiện khi bác sĩ đã kê. Hiện khung "Sàng lọc an toàn cho mục thêm ngoài đơn": khách chưa được sàng lọc hôm nay thì hỏi khách và bấm Xác nhận đã hỏi khách; mục Chống chỉ định thì không bán (nhờ bác sĩ chỉ định); mục Thận trọng thì tư vấn khách rồi tick "Đã tư vấn khách các lưu ý". Chưa xong thì nút chốt bị khóa.
 - Thu tiền xong in phiếu thanh toán A5. Dịch vụ lẻ và buổi 1 của gói được xếp kỹ thuật viên làm ngay trong ngày; mỹ phẩm thành đơn tại quầy.
+
+## Thu tiền chuyển khoản sau khám
+- Chọn Hình thức thu: Chuyển khoản → Lập bill & hiện mã chuyển khoản. Đưa khách quét mã VietQR (đúng số tiền, nội dung "HD" + 6 ký tự). Bill chưa chốt.
+- Ngân hàng báo tiền về đúng nội dung, đủ tiền: hệ thống tự chốt bill (tạo buổi dịch vụ, đơn mỹ phẩm) và hiện hộp In phiếu thanh toán. Chuyển thừa: bill vẫn chốt, phần dư nằm ở Đối soát để hoàn.
+- Khách chuyển sai nội dung hoặc chuyển 2 lần (thiếu rồi chuyển thêm): bấm "Khách chuyển sai nội dung: chọn giao dịch", chọn các khoản tiền vào của khách (tổng đủ số cần thu) → chốt bill.
+- Thấy tiền đã vào tài khoản mà ngân hàng chưa báo về hệ thống: bấm "Ngân hàng chưa báo: xác nhận tay", nhập mã giao dịch → bill chốt, khoản thu chờ quản lý đối chiếu sao kê. Chỉ dùng khi đã thấy tiền thật.
+- Khách đổi ý trả tiền mặt hoặc cần sửa bill: bấm Bỏ bill chờ rồi lập lại.
+
+## In lại chứng từ cũ của khách
+- Hồ sơ khách hàng → chọn hồ sơ người khám → mỗi lần khám có nút Phiếu thanh toán (đã chốt bill), Đơn thuốc, Phiếu kết quả khám (chẩn đoán, hướng điều trị, đơn kê, hẹn tái khám; khách mang đi khám nơi khác, làm bảo hiểm).
+- In toàn bộ hồ sơ: chỉ khi chính khách hoặc người giám hộ yêu cầu; tick xác nhận rồi mới in được. Mỗi lần in đều ghi lại người in và thời gian.
 
 ## Đối soát tiền vào
 - Trang Đối soát & hoàn tiền, tab Tiền vào chưa xử lý.
@@ -50,6 +61,11 @@ Quy trình của Chăm sóc khách hàng (CSKH).
 - Tiền về sau khi lịch đã hết giữ chỗ (15 phút) hoặc đã hủy: ghi "chưa khớp", liên hệ khách để hoàn.
 - Giao dịch có mã O2O / TV / SP: cột Khách hàng hiện tên, SĐT chủ lịch / đơn. Không có mã: tra tên người chuyển, mã tham chiếu.
 - Hoàn tiền: bấm Xử lý → Đã hoàn tiền, nhập tài khoản nhận, mã giao dịch. Khoản vào "Hoàn tiền chờ xác minh" cho tới khi ngân hàng báo tiền ra khớp. Quá 24 giờ chưa khớp sẽ có nhãn và quản lý đối chiếu.
+
+## Hoàn tiền hàng khách trả
+- Đối soát & hoàn tiền, tab Hoàn tiền hàng trả: các yêu cầu hoàn trả NVBH đã kiểm hàng đạt và chốt hoàn tiền (chuông báo "Hoàn tiền hàng trả chờ chuyển khoản").
+- Chuyển khoản đúng số tiền tới tài khoản khách khai, nội dung "HOAN <mã>" hiện trong hộp thoại, rồi bấm Đã chuyển khoản và nhập mã giao dịch. Khoản chuyển sang Hoàn tiền chờ xác minh để đối chiếu với tiền ra của ngân hàng.
+- Số tiền đã gồm phí ship ban đầu khi khách trả hết hàng của đơn. Người chốt hoàn tiền không được tự ghi nhận chuyển khoản.
 
 ## Chat với khách trên website
 - Bật trạng thái Sẵn sàng để nhận khách (tối đa 5 khách cùng lúc). Tắt khi bận.

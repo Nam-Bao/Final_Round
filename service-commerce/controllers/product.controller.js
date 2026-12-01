@@ -373,8 +373,8 @@ const getAllProducts = async (req, res) => {
 const getProductSafetyInfo = async (req, res) => {
   try {
     const ids = String(req.query.ids || '').split(',').filter((id) => UUID_RE.test(id)).slice(0, 50);
-    const rows = await Product.findAll({ where: { id: ids }, attributes: ['id', 'name'], include: [{ model: ProductDetail, attributes: ['ingredients', 'warnings', 'concerns'] }] });
-    return res.status(200).json({ data: rows.map((p) => ({ id: p.id, name: p.name, ingredients: p.ProductDetail?.ingredients || '', warnings: p.ProductDetail?.warnings || '', concerns: p.ProductDetail?.concerns || [] })) });
+    const rows = await Product.findAll({ where: { id: ids }, attributes: ['id', 'name'], include: [{ model: ProductDetail, attributes: ['ingredients', 'warnings', 'concerns', 'is_prescription'] }] });
+    return res.status(200).json({ data: rows.map((p) => ({ id: p.id, name: p.name, is_prescription: !!p.ProductDetail?.is_prescription, ingredients: p.ProductDetail?.ingredients || '', warnings: p.ProductDetail?.warnings || '', concerns: p.ProductDetail?.concerns || [] })) });
   } catch (error) {
     return res.status(500).json({ message: 'Lỗi server', error: error.message });
   }

@@ -118,7 +118,9 @@ const Order = sequelize.define('Order', {
   // POINTS: trả toàn bộ đơn (giá niêm yết + phí ship) bằng Điểm GlowSkin, không thu hộ, không dùng voucher
   payment_method: { type: DataTypes.ENUM('COD', 'VIETQR_SEPAY', 'POINTS'), defaultValue: 'COD', allowNull: false },
   points_used: { type: DataTypes.INTEGER },          // số điểm đã trừ khi trả bằng điểm
-  refund_account: { type: DataTypes.STRING(200) },   // khách tự hủy đơn đã chuyển khoản, chọn hoàn tiền: tài khoản nhận hoàn
+  refund_account: { type: DataTypes.STRING(200) },
+  ghn_fee: { type: DataTypes.INTEGER },              // phí GHN báo khi tạo vận đơn (shop trả), dùng cho báo cáo chi phí
+  exchange_return_id: { type: DataTypes.UUID },      // đơn giao hàng đổi: thuộc yêu cầu hoàn trả nào   // khách tự hủy đơn đã chuyển khoản, chọn hoàn tiền: tài khoản nhận hoàn
   // Đơn chuyển khoản đã nhận tiền mà bị hủy: PENDING chờ hoàn -> REFUNDED đã hoàn
   refund_status: { type: DataTypes.STRING(20) },
   refund_amount: { type: DataTypes.DECIMAL(12, 2) },
@@ -246,22 +248,37 @@ const GoodsReceipt = sequelize.define('GoodsReceipt', {
   review_note: { type: DataTypes.STRING(1000) },
 });
 
-// Phiếu kiểm kho tuần (mỹ phẩm): NVBH đếm không thấy số trên hệ thống; lệch dù 1 sản phẩm => quản lý kiểm tra lại
-// MATCHED khớp | PENDING_REVIEW chờ quản lý | REVIEWED đã chốt
+// Phiếu kiểm kho: mỹ phẩm (NVBH đếm hàng tuần) | vật tư (KTV đếm hàng tháng). Người đếm không thấy số trên hệ thống;
+// lệch dù 1 đơn vị => quản lý kiểm tra lại. MATCHED khớp | PENDING_REVIEW chờ quản lý | REVIEWED đã chốt
 const StockCount = sequelize.define('StockCount', {
   id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
   code: { type: DataTypes.STRING(20), allowNull: false, unique: true },
-  week: { type: DataTypes.STRING(8), allowNull: false },   // tuần kiểm, vd 2026-W48
+  kind: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'PRODUCT' }, // PRODUCT | MATERIAL
+  week: { type: DataTypes.STRING(8), allowNull: false },   // kỳ kiểm: tuần (2026-W48) với mỹ phẩm, tháng (2026-12) với vật tư
+  // Vật tư: lượng đã xuất theo buổi dịch vụ từ lần kiểm trước => so hao hụt với định mức [{ product_id, name, unit, used, since }]
+  usage: { type: DataTypes.JSONB },
   status: { type: DataTypes.STRING(16), allowNull: false },
   // [{ product_id, name, lot_id, lot_no, expiry_date, on_hold, system_qty, counted_qty, defect_qty, condition, note, images, extra, final_qty }]
   lines: { type: DataTypes.JSONB, allowNull: false },
   note: { type: DataTypes.STRING(1000) },
-  counted_by: { type: DataTypes.UUID, allowNull: false },
+  counted_by: { type: DataTypes.UUID, allowNull: false },   // người gửi phiếu
+  counters: { type: DataTypes.JSONB },                      // tất cả người đã đếm (nhiều người cùng đếm 1 phiếu nháp)
   reviewed_by: { type: DataTypes.UUID },
   reviewed_at: { type: DataTypes.DATE },
   review_note: { type: DataTypes.STRING(1000) },
 });
 
+// Phiếu kiểm kho nháp dùng chung (lưu trên server): mỗi loại + kỳ 1 nháp, nhiều người cùng đếm.
+// Lô do ai đếm thì khóa cho người đó (người khác chỉ thấy "đã đếm bởi ...", không thấy số); gửi phiếu xong thì xóa nháp.
+const StockCountDraft = sequelize.define('StockCountDraft', {
+  id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+  kind: { type: DataTypes.STRING(10), allowNull: false },
+  week: { type: DataTypes.STRING(8), allowNull: false },
+  // { [lot_id]: { counted_qty, defect_qty, condition, images, note, counted_by, counted_at } }
+  lines: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+  // [{ id, product_id, lot_no, manufacture_date, expiry_date, counted_qty, note, images, counted_by, counted_at }]
+  extras: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+}, { indexes: [{ unique: true, fields: ['kind', 'week'] }] });
 // Thông tin vật tư nội bộ (Product type MATERIAL): đơn vị tính, quy cách, nguồn gốc, mức tồn tối thiểu.
 // stock_quantity của vật tư tính theo `unit` (vd 1000 chiếc găng tay, 2000 ml cồn).
 const MaterialSpec = sequelize.define('MaterialSpec', {
@@ -361,7 +378,8 @@ const OrderReturn = sequelize.define('OrderReturn', {
     // PENDING: chờ NVBH duyệt -> APPROVED: đã duyệt -> PICKING: GHN đang lấy hàng về kho
     // -> RECEIVED: kho đã nhận, chờ kiểm tra -> REFUNDED: đã hoàn tiền | EXCHANGED: đã tạo đơn giao hàng đổi
     // REJECTED: từ chối (khi duyệt hoặc khi kiểm tra hàng) | CANCELLED: khách tự hủy lúc còn chờ duyệt
-    type: DataTypes.ENUM('PENDING', 'APPROVED', 'PICKING', 'RECEIVED', 'REFUNDED', 'EXCHANGED', 'REJECTED', 'CANCELLED'),
+    // REVIEW: chờ quản lý kiểm tra hàng; REFUND_PENDING: đạt, chờ CSKH chuyển khoản hoàn
+    type: DataTypes.ENUM('PENDING', 'APPROVED', 'PICKING', 'RECEIVED', 'REVIEW', 'REFUND_PENDING', 'REFUNDED', 'EXCHANGED', 'REJECTED', 'CANCELLED'),
     defaultValue: 'PENDING'
   },
   reject_reason: { type: DataTypes.TEXT },
@@ -373,6 +391,41 @@ const OrderReturn = sequelize.define('OrderReturn', {
   approved_at: { type: DataTypes.DATE },
   received_at: { type: DataTypes.DATE },
   refunded_at: { type: DataTypes.DATE },
+  // Tiền hoàn tách 2 phần: tiền hàng (theo giá khách thực trả ở đơn gốc) và phí ship ban đầu (chỉ khi trả hết hàng của đơn gốc)
+  refund_goods: { type: DataTypes.DECIMAL(12, 2) },
+  refund_shipping: { type: DataTypes.DECIMAL(12, 2) },
+  // Hoàn lần 2 trở đi: đơn bị trả là đơn giao hàng đổi của yêu cầu trước
+  parent_return_id: { type: DataTypes.UUID },
+  round: { type: DataTypes.INTEGER, defaultValue: 1 },
+  // NVBH kiểm tra hàng nhận về: PASS đạt | FAIL không đạt (nghi lỗi do khách); restock: hàng còn bán lại được
+  inspect_result: { type: DataTypes.STRING(10) },
+  inspect_note: { type: DataTypes.TEXT },
+  inspect_images: { type: DataTypes.JSONB },
+  inspect_restock: { type: DataTypes.BOOLEAN },
+  inspected_by: { type: DataTypes.UUID },
+  inspected_at: { type: DataTypes.DATE },
+  // Quản lý kiểm tra thực tế khi: hàng không đạt, hàng không nhập lại kho, hoặc hoàn lần 2 trở đi
+  review_reasons: { type: DataTypes.JSONB },
+  reviewed_by: { type: DataTypes.UUID },
+  reviewed_at: { type: DataTypes.DATE },
+  review_note: { type: DataTypes.TEXT },
+  // NVBH chốt hoàn tiền => CSKH chuyển khoản và ghi mã giao dịch
+  refund_requested_by: { type: DataTypes.UUID },
+  refund_requested_at: { type: DataTypes.DATE },
+  refunded_by: { type: DataTypes.UUID },
+  pickup_fee: { type: DataTypes.INTEGER },   // phí GHN đơn lấy hàng hoàn (shop trả)
+  // Hàng bị từ chối sau khi kiểm tra: gửi trả khách (khách trả ship) hoặc khách đến lấy
+  back_method: { type: DataTypes.STRING(10) },        // SHIP | PICKUP
+  back_status: { type: DataTypes.STRING(12) },        // SHIPPING | WAIT_PICKUP | DONE | DISPOSED
+  back_tracking_code: { type: DataTypes.STRING },
+  back_fee: { type: DataTypes.INTEGER },              // phí GHN gửi trả (người nhận trả)
+  back_deadline: { type: DataTypes.DATE },            // hạn khách đến lấy
+  back_done_at: { type: DataTypes.DATE },
+  // Hàng lỗi không nhập lại kho: quản lý xử lý (hủy / trả nhà cung cấp)
+  defect_action: { type: DataTypes.STRING(16) },      // DISPOSED | RETURN_SUPPLIER
+  defect_note: { type: DataTypes.TEXT },
+  defect_by: { type: DataTypes.UUID },
+  defect_at: { type: DataTypes.DATE },
 });
 
 // THIẾT LẬP QUAN HỆ
@@ -418,5 +471,6 @@ watch(InventoryRequest, 'purchase-requests');
 watch(PurchaseOrder, 'purchase-orders');
 watch(GoodsReceipt, 'goods-receipts');
 watch(StockCount, 'stock-counts');
+watch(StockCountDraft, 'stock-count-draft');
 
-module.exports = { sequelize, Category, Product, ProductDetail, Cart, CartItem, Review, Order, OrderDetail, InventoryRequest, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, Supplier, PurchaseOrder, GoodsReceipt, StockCount, Promotion, UserAddress, SavedPromotion, PromotionUsage, OrderReturn };
+module.exports = { sequelize, Category, Product, ProductDetail, Cart, CartItem, Review, Order, OrderDetail, InventoryRequest, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, Supplier, PurchaseOrder, GoodsReceipt, StockCount, StockCountDraft, Promotion, UserAddress, SavedPromotion, PromotionUsage, OrderReturn };

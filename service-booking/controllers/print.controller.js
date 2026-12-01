@@ -60,6 +60,7 @@ const printInvoice = async (req, res) => {
     if (!apt) return;
     const invoice = await Invoice.findOne({ where: { appointment_id: apt.id }, include: [{ model: Transaction }], order: [[Transaction, 'createdAt', 'ASC']] });
     if (apt.status !== 'COMPLETED' || !invoice) return res.status(409).json({ message: 'Lịch khám chưa chốt bill nên chưa có phiếu thanh toán' });
+    logPrint(apt, 'invoice', req.user.id);
     const txs = invoice.Transactions || [];
     const checkoutTx = txs.find((t) => t.transaction_type === 'INCOME' && String(t.note || '').startsWith('Thu phần còn lại'));
     const b = invoice.breakdown || await legacyBreakdown(invoice, apt, checkoutTx);
@@ -117,58 +118,106 @@ const printInvoice = async (req, res) => {
 };
 
 // [DOCTOR (lịch của mình)/CSKH/MANAGER] GET /appointments/:id/print/prescription — đơn thuốc / chỉ định điều trị
+// Ghi lại ai in chứng từ / phiếu kết quả của lần khám, lúc nào (dữ liệu y tế: biết được ai đã in cho khách)
+const logPrint = (apt, type, userId) => Appointment.update(
+  { print_logs: [...(apt.print_logs || []), { type, by: userId, at: new Date() }].slice(-50) },
+  { where: { id: apt.id }, silent: true },
+).catch((e) => console.warn('Không ghi được nhật ký in:', e.message));
+
+// Dữ liệu khám + đơn của 1 lần khám (dùng cho đơn thuốc, phiếu kết quả khám, in toàn bộ hồ sơ)
+const examData = async (apt, { viewerId, authorization }) => {
+  // Đơn bác sĩ kê lúc kết thúc khám. Lịch cũ (trước khi lưu đơn riêng): dùng dữ liệu kê còn lại trên lịch hẹn
+  const rx = apt.doctor_prescription || { medicines: apt.prescribed_medicines, services: apt.prescribed_services, packages: apt.prescribed_packages, legacy: true };
+  const medicines = medicineList(rx.medicines);
+  const [clinic, people, products, services, packages] = await Promise.all([
+    clinicInfo(),
+    peopleInfo({ user_ids: [apt.customer_id, apt.doctor_id, viewerId].filter(Boolean), patient_ids: [apt.patient_profile_id].filter(Boolean), appointment_id: apt.id }),
+    productInfo(medicines.map((m) => m.product_id), authorization),
+    (rx.services || []).length ? SpaService.findAll({ where: { id: rx.services }, attributes: ['name'], raw: true }) : [],
+    (rx.packages || []).length ? TreatmentPackage.findAll({ where: { id: rx.packages }, attributes: ['name', 'total_sessions'], raw: true }) : [],
+  ]);
+  const u = people.users || {};
+  const record = people.medical_record || {};
+  const doctor = u[apt.doctor_id];
+  const items = medicines.map((m) => {
+    const p = products[m.product_id] || {};
+    return { name: p.name || 'Sản phẩm', capacity: p.capacity, quantity: m.quantity, is_prescription: !!p.is_prescription, usage: m.usage || p.usage || 'Theo hướng dẫn trên bao bì', usage_from_label: !m.usage };
+  });
+  const at = rx.at || record.exam_date || apt.updatedAt;
+  return {
+    clinic,
+    has_rx: items.some((i) => i.is_prescription),
+    prescribed_at: at,
+    patient: patientOf(people.patients?.[apt.patient_profile_id], u[apt.customer_id]),
+    appointment: { id: apt.id, date: apt.appointment_date, time: apt.appointment_time, online: !!apt.is_online },
+    exam: {
+      reason: apt.pre_notes || null,
+      symptoms: apt.symptoms || record.symptoms || apt.pre_notes || null,
+      diagnosis: apt.diagnosis || record.diagnosis || null,
+      notes: apt.doctor_notes || record.doctor_notes || null,
+      follow_up_date: apt.follow_up_date || record.follow_up_date || null,
+    },
+    items,
+    services: services.map((s) => s.name),
+    packages: packages.map((p) => (p.total_sessions ? `${p.name} (${p.total_sessions} buổi)` : p.name)),
+    doctor: doctor ? { name: doctor.full_name, title: doctor.title, license_number: doctor.license_number, specialty: doctor.specialty } : null,
+    legacy: !!rx.legacy,
+    printed_by: u[viewerId]?.full_name || null,
+    printed_at: new Date(),
+  };
+};
+
+const EXAM_DONE = ['WAITING_FOR_SALE', 'COMPLETED'];
+// Bác sĩ chỉ in lần khám của chính mình
+const canPrintExam = (req, apt) => req.user.role !== 'DOCTOR' || apt.doctor_id === req.user.id;
+
+// [BÁC SĨ/CSKH/MANAGER] GET /appointments/:id/print/prescription — đơn thuốc / chỉ định điều trị
 const printPrescription = async (req, res) => {
   try {
     const apt = await loadAppointment(req, res);
     if (!apt) return;
-    if (req.user.role === 'DOCTOR' && apt.doctor_id !== req.user.id) return res.status(403).json({ message: 'Lịch khám này không phải của bạn' });
-    if (!['WAITING_FOR_SALE', 'COMPLETED'].includes(apt.status)) return res.status(409).json({ message: 'Bác sĩ chưa kết thúc khám nên chưa có đơn' });
-    // Đơn bác sĩ kê lúc kết thúc khám. Lịch cũ (trước khi lưu đơn riêng): dùng dữ liệu kê còn lại trên lịch hẹn
-    const rx = apt.doctor_prescription || { medicines: apt.prescribed_medicines, services: apt.prescribed_services, packages: apt.prescribed_packages, legacy: true };
-    const medicines = medicineList(rx.medicines);
-    const [clinic, people, products, services, packages] = await Promise.all([
-      clinicInfo(),
-      peopleInfo({ user_ids: [apt.customer_id, apt.doctor_id, req.user.id].filter(Boolean), patient_ids: [apt.patient_profile_id].filter(Boolean), appointment_id: apt.id }),
-      productInfo(medicines.map((m) => m.product_id), req.headers.authorization),
-      (rx.services || []).length ? SpaService.findAll({ where: { id: rx.services }, attributes: ['name'], raw: true }) : [],
-      (rx.packages || []).length ? TreatmentPackage.findAll({ where: { id: rx.packages }, attributes: ['name', 'total_sessions'], raw: true }) : [],
-    ]);
-    const u = people.users || {};
-    const record = people.medical_record || {};
-    const doctor = u[apt.doctor_id];
-    const items = medicines.map((m) => {
-      const p = products[m.product_id] || {};
-      return { name: p.name || 'Sản phẩm', capacity: p.capacity, quantity: m.quantity, is_prescription: !!p.is_prescription, usage: m.usage || p.usage || 'Theo hướng dẫn trên bao bì', usage_from_label: !m.usage };
-    });
-    const at = rx.at || record.exam_date || apt.updatedAt;
-    res.json({
-      data: {
-        doc_no: docNo('DT', at, apt.id),
-        clinic,
-        has_rx: items.some((i) => i.is_prescription),
-        prescribed_at: at,
-        patient: patientOf(people.patients?.[apt.patient_profile_id], u[apt.customer_id]),
-        appointment: { id: apt.id, date: apt.appointment_date },
-        exam: {
-          symptoms: apt.symptoms || record.symptoms || apt.pre_notes || null,
-          diagnosis: apt.diagnosis || record.diagnosis || null,
-          notes: apt.doctor_notes || record.doctor_notes || null,
-          follow_up_date: apt.follow_up_date || record.follow_up_date || null,
-        },
-        items,
-        services: services.map((s) => s.name),
-        packages: packages.map((p) => (p.total_sessions ? `${p.name} (${p.total_sessions} buổi)` : p.name)),
-        doctor: doctor ? { name: doctor.full_name, title: doctor.title, license_number: doctor.license_number, specialty: doctor.specialty } : null,
-        legacy: !!rx.legacy,
-        printed_by: u[req.user.id]?.full_name || null,
-        printed_at: new Date(),
-      },
-    });
+    if (!canPrintExam(req, apt)) return res.status(403).json({ message: 'Lịch khám này không phải của bạn' });
+    if (!EXAM_DONE.includes(apt.status)) return res.status(409).json({ message: 'Bác sĩ chưa kết thúc khám nên chưa có đơn' });
+    const data = await examData(apt, { viewerId: req.user.id, authorization: req.headers.authorization });
+    logPrint(apt, 'prescription', req.user.id);
+    res.json({ data: { ...data, doc_no: docNo('DT', data.prescribed_at, apt.id) } });
   } catch (error) {
     res.status(500).json({ message: 'Lỗi server', error: error.message });
   }
 };
 
+// [BÁC SĨ/CSKH/MANAGER] GET /appointments/:id/print/result — phiếu kết quả khám của 1 lần khám (khách mang đi khám nơi khác, bảo hiểm)
+const printResult = async (req, res) => {
+  try {
+    const apt = await loadAppointment(req, res);
+    if (!apt) return;
+    if (!canPrintExam(req, apt)) return res.status(403).json({ message: 'Lịch khám này không phải của bạn' });
+    if (!EXAM_DONE.includes(apt.status)) return res.status(409).json({ message: 'Lần khám chưa kết thúc nên chưa có kết quả' });
+    const data = await examData(apt, { viewerId: req.user.id, authorization: req.headers.authorization });
+    logPrint(apt, 'result', req.user.id);
+    res.json({ data: { ...data, doc_no: docNo('KQ', data.prescribed_at, apt.id) } });
+  } catch (error) {
+    res.status(500).json({ message: 'Lỗi server', error: error.message });
+  }
+};
+
+// [CSKH/MANAGER] GET /appointments/patient/:profileId/print/record?requested=1 — toàn bộ kết quả khám của 1 hồ sơ.
+// Dữ liệu y tế nhạy cảm: chỉ in khi chính khách / người giám hộ yêu cầu (CSKH xác nhận), mỗi lần khám được ghi nhật ký in.
+const printRecord = async (req, res) => {
+  try {
+    if (!UUID_RE.test(req.params.profileId)) return res.status(404).json({ message: 'Không tìm thấy hồ sơ' });
+    if (req.query.requested !== '1') return res.status(400).json({ message: 'Chỉ in toàn bộ hồ sơ khi khách (hoặc người giám hộ) yêu cầu' });
+    const apts = await Appointment.findAll({ where: { patient_profile_id: req.params.profileId, status: EXAM_DONE }, order: [['appointment_date', 'ASC'], ['appointment_time', 'ASC']], limit: 40 });
+    if (!apts.length) return res.status(404).json({ message: 'Hồ sơ chưa có lần khám nào đã kết thúc' });
+    const visits = [];
+    for (const apt of apts) visits.push(await examData(apt, { viewerId: req.user.id, authorization: req.headers.authorization }));
+    apts.forEach((apt) => logPrint(apt, 'record', req.user.id));
+    const last = visits[visits.length - 1];
+    res.json({ data: { doc_no: docNo('HS', new Date(), req.params.profileId), clinic: last.clinic, patient: last.patient, visits, printed_by: last.printed_by, printed_at: new Date() } });
+  } catch (error) {
+    res.status(500).json({ message: 'Lỗi server', error: error.message });
+  }
+};
 
 // ===== KHÁCH TẢI PHIẾU THANH TOÁN PDF (riêng phía khách) =====
 // Tên trong hồ sơ có thể đã kèm "BS." => bỏ đi khi in kèm học vị, tránh "BS BS. Nguyễn Văn A"
@@ -256,4 +305,4 @@ const receiptPdf = async (req, res) => {
   } catch (error) { sendPrintError(res, error); }
 };
 
-module.exports = { printInvoice, printPrescription, receiptPdf, docNo };
+module.exports = { printInvoice, printPrescription, printResult, printRecord, receiptPdf, docNo };

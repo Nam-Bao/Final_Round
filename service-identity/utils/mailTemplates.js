@@ -279,7 +279,13 @@ const T = {
       const d = ctx.data;
       const map = {
         APPROVED: ['Yêu cầu hoàn trả đã được duyệt', [p('Nhân viên đã duyệt yêu cầu hoàn trả. GHN sẽ liên hệ lấy hàng tại địa chỉ nhận hàng của đơn, <b>GlowSkin trả phí vận chuyển</b>. Vui lòng đóng gói đủ sản phẩm, hộp và tem.')]],
-        REJECTED: ['Yêu cầu hoàn trả không được chấp nhận', [table([row('Lý do', esc(d.reason))]), p(`Cần trao đổi thêm, vui lòng gọi hotline ${esc(ctx.clinic.hotline)}.`)]],
+        REJECTED: ['Yêu cầu hoàn trả không được chấp nhận', [table([row('Lý do', esc(d.reason))]),
+          ...(d.after_receive ? [p(`Sản phẩm bạn gửi về đang được giữ tại GlowSkin. Nhân viên sẽ liên hệ để bạn chọn: <b>nhận lại qua GHN</b> (bạn trả phí ship khi nhận) hoặc <b>đến phòng khám lấy</b> trong ${Number(d.keep_days || 30)} ngày.`)] : []),
+          p(`Cần trao đổi thêm, vui lòng gọi hotline ${esc(ctx.clinic.hotline)}.`)]],
+        REFUND_PENDING: ['Hàng trả lại đạt kiểm tra, đang hoàn tiền', [table([row('Số tiền hoàn', money(d.amount))]), p('Bộ phận chăm sóc khách hàng sẽ chuyển khoản vào tài khoản bạn đã cung cấp. Bạn sẽ nhận email kèm mã giao dịch khi chuyển xong.')]],
+        SEND_BACK: d.method === 'SHIP'
+          ? ['Sản phẩm đang được gửi trả lại bạn', [table([row('Mã vận đơn GHN', esc(d.tracking)), ...(d.fee ? [row('Phí ship (bạn trả khi nhận)', money(d.fee))] : [])]), p('Sản phẩm không đạt điều kiện hoàn trả được gửi lại địa chỉ nhận hàng của đơn. Bạn thanh toán phí vận chuyển cho shipper khi nhận.')]]
+          : ['Mời bạn đến nhận lại sản phẩm', [p(`Sản phẩm không đạt điều kiện hoàn trả đang được giữ tại phòng khám. Vui lòng đến nhận trong <b>${Number(d.keep_days || 30)} ngày</b>, quá hạn phòng khám sẽ xử lý sản phẩm.`), p(`Địa chỉ: ${esc(ctx.clinic.address || '')}. Hotline: ${esc(ctx.clinic.hotline)}.`)]],
         REFUNDED: d.points ? ['Đã hoàn điểm hàng trả lại', [table([row('Điểm hoàn', `+${Number(d.points).toLocaleString('vi-VN')} điểm`)]), p('Đơn trả bằng Điểm GlowSkin nên được hoàn lại bằng điểm, không hoàn tiền mặt.')]] : ['Đã hoàn tiền hàng trả lại', [table([row('Số tiền', money(d.amount)), row('Mã giao dịch', esc(d.ref))]), p('Tiền thường về tài khoản trong 1 - 3 ngày làm việc.')]],
         EXCHANGED: ['Sản phẩm đổi đang được chuẩn bị', [table([row('Đơn giao hàng đổi', `#${code(d.exchange_order_id)}`)]), p('Hàng trả lại đã được kiểm tra đạt. GlowSkin giao sản phẩm đổi tới địa chỉ nhận hàng của đơn, bạn không trả thêm tiền.'), ...(d.diff_points ? [note(`Sản phẩm đổi rẻ hơn hàng bạn trả: phần chênh được cộng <b>${Number(d.diff_points).toLocaleString('vi-VN')} Điểm GlowSkin</b>.`)] : [])]],
       }[d.status];

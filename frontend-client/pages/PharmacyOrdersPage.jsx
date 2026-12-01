@@ -43,6 +43,8 @@ const RETURN_STATUS = {
   APPROVED: { label: 'Đã duyệt, chờ nhân viên tạo đơn lấy hàng', color: 'bg-cyan-50 border-cyan-200 text-cyan-800' },
   PICKING: { label: 'GHN đang lấy hàng về kho', color: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
   RECEIVED: { label: 'Kho đã nhận hàng, đang kiểm tra', color: 'bg-blue-50 border-blue-200 text-blue-800' },
+  REVIEW: { label: 'Kho đã nhận hàng, đang kiểm tra', color: 'bg-blue-50 border-blue-200 text-blue-800' },
+  REFUND_PENDING: { label: 'Hàng đạt kiểm tra, đang chuyển khoản hoàn tiền', color: 'bg-purple-50 border-purple-200 text-purple-800' },
   REFUNDED: { label: 'Đã hoàn tiền', color: 'bg-green-50 border-green-200 text-green-800' },
   EXCHANGED: { label: 'Đã đổi sản phẩm, đang giao hàng đổi', color: 'bg-green-50 border-green-200 text-green-800' },
   REJECTED: { label: 'Yêu cầu bị từ chối', color: 'bg-red-50 border-red-200 text-red-700' },
@@ -321,11 +323,16 @@ export default function PharmacyOrdersPage() {
                   </div>
                   <p>Sản phẩm trả: {(ret.items || []).map((i) => `${i.name} x${i.quantity}`).join(', ')}</p>
                   <p>Cách xử lý: <b>{ret.resolution === 'REFUND' ? 'Hoàn tiền' : 'Đổi sản phẩm'}</b></p>
-                  {ret.resolution === 'REFUND' && <p>Số tiền hoàn dự kiến: <b>{formatVnd(ret.refund_amount)}</b></p>}
+                  {ret.resolution === 'REFUND' && (
+                    <p>Số tiền hoàn{ret.status === 'REFUNDED' ? '' : ' dự kiến'}: <b>{formatVnd(ret.refund_amount)}</b>
+                      {Number(ret.refund_shipping) > 0 && <span className="text-xs"> (gồm phí ship {formatVnd(ret.refund_shipping)})</span>}</p>
+                  )}
                   {ret.status === 'EXCHANGED' && ret.exchange_order_id && <p>Đơn giao hàng đổi: <b>#{ret.exchange_order_id.substring(0, 8).toUpperCase()}</b> (xem trong danh sách đơn)</p>}
                   {ret.tracking_code && <p>Mã vận đơn GHN lấy hàng: <b>{ret.tracking_code}</b></p>}
                   {ret.status === 'REFUNDED' && ret.refund_ref && <p>Mã giao dịch hoàn tiền: <b>{ret.refund_ref}</b></p>}
                   {ret.status === 'REJECTED' && ret.reject_reason && <p>Lý do: {ret.reject_reason}</p>}
+                  {ret.status === 'REJECTED' && ret.back_method === 'SHIP' && <p>Sản phẩm được gửi trả qua GHN{ret.back_tracking_code ? <> mã <b>{ret.back_tracking_code}</b></> : ''}, bạn trả phí ship khi nhận{ret.back_fee ? ` (${formatVnd(ret.back_fee)})` : ''}.</p>}
+                  {ret.status === 'REJECTED' && ret.back_status === 'WAIT_PICKUP' && <p>Sản phẩm đang được giữ tại phòng khám, vui lòng đến nhận trước <b>{new Date(ret.back_deadline).toLocaleDateString('vi-VN')}</b>.</p>}
                 </div>
               )}
               {canCancel(order) && (

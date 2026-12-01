@@ -517,3 +517,4 @@ exports.countStock = async (req, res) => {
 };
 
 exports.autoPurchaseRequests = autoPurchaseRequests;
+exports.syncOpeningLots = syncOpeningLots;

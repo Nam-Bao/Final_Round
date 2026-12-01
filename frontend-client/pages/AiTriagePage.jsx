@@ -24,6 +24,7 @@ const ANGLES = [
 
 export default function AiTriagePage() {
   const [shots, setShots] = useState({}); // { front: { url }, left: { url }, right: { url } } của lượt soi đang làm
+  const [checks, setChecks] = useState({}); // { front: ['gợi ý...'] } kiểm tra ngay khi tải ảnh: tối / mờ, không đúng ô
   const [consent, setConsent] = useState(null); // đồng ý chính sách ảnh cho lượt soi này
   const [result, setResult] = useState(null); // parsed_metrics gộp của lượt soi + images (kích thước từng ảnh)
   const [activeAngle, setActiveAngle] = useState('front');
@@ -99,6 +100,11 @@ export default function AiTriagePage() {
       const { url } = await uploadRes.json();
       setShots((s) => ({ ...s, [angle]: { url } }));
       setActiveAngle(angle);
+      // Kiểm tra ngay ảnh vừa tải (không tính lượt): ảnh tối / mờ, ảnh không đúng ô (chính diện / má)
+      setChecks((c) => ({ ...c, [angle]: null }));
+      axios.post(`${API_URL}/api/ai/photo-check`, { url, angle })
+        .then((r) => setChecks((c) => ({ ...c, [angle]: [...(r.data.data.quality || []), ...(r.data.data.warnings || [])] })))
+        .catch(() => {});
     } catch (err) {
       console.error(err);
       alert(`Lỗi khi tải ảnh: ${err.message}`);
@@ -111,14 +117,15 @@ export default function AiTriagePage() {
     e.stopPropagation();
     if (locked) return;
     setShots((s) => { const next = { ...s }; delete next[angle]; return next; });
+    setChecks((c) => { const next = { ...c }; delete next[angle]; return next; });
   };
 
   const newSession = () => {
-    setShots({}); setResult(null); setConsent(null); setActiveAngle('front');
+    setShots({}); setChecks({}); setResult(null); setConsent(null); setActiveAngle('front');
   };
 
   /* ------------------------------ Phân tích cả lượt ------------------------------ */
-  const handleAnalyzeAI = async (ignoreQuality = false) => {
+  const handleAnalyzeAI = async (ignoreQuality = false, confirmPose = false) => {
     if (!taken.length) return alert('Vui lòng tải ít nhất 1 ảnh!');
     setIsAnalyzing(true);
     try {
@@ -128,6 +135,7 @@ export default function AiTriagePage() {
         images: taken.map((a) => ({ url: shots[a.key].url, angle: a.key })),
         consent,
         ignore_quality: ignoreQuality === true,
+        confirm_pose: confirmPose === true,
         patient_profile_id: profileId || undefined,
       }); // token (nếu đã đăng nhập) do interceptor ở main.jsx tự gắn
       if (res.data.debug) console.log('[AI debug]', res.data.debug);
@@ -141,7 +149,19 @@ export default function AiTriagePage() {
 Kết quả có thể không chính xác. Lượt phân tích CHƯA bị trừ.
 
 Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
-        if (again) { setIsAnalyzing(false); return handleAnalyzeAI(true); }
+        if (again) { setIsAnalyzing(false); return handleAnalyzeAI(true, confirmPose); }
+        const firstBad = error.response.data.images?.[0]?.angle;
+        if (firstBad) setActiveAngle(firstBad);
+        return;
+      }
+      // Ảnh có vẻ không đúng ô (chính diện / má trái / má phải): chưa trừ lượt, khuyên chụp lại
+      if (error.response?.data?.code === 'POSE_CHECK') {
+        const again = window.confirm(`${error.response.data.message}
+
+Lượt phân tích CHƯA bị trừ. Ảnh đúng góc giúp kết quả chính xác hơn.
+
+Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da), "Hủy" để chụp lại.`);
+        if (again) { setIsAnalyzing(false); return handleAnalyzeAI(ignoreQuality, true); }
         const firstBad = error.response.data.images?.[0]?.angle;
         if (firstBad) setActiveAngle(firstBad);
         return;
@@ -273,8 +293,8 @@ Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
             const shot = shots[a.key];
             const count = result ? (result.issues || []).filter((i) => i.draw !== false && (i.image_index || 0) === taken.findIndex((t) => t.key === a.key)).length : 0;
             return (
+              <div key={a.key}>
               <div
-                key={a.key}
                 onClick={() => (shot ? setActiveAngle(a.key) : pickPhoto(a.key))}
                 className={`relative rounded-lg border-2 cursor-pointer overflow-hidden h-28 sm:h-32 flex flex-col items-center justify-center text-center transition-all ${
                   shot && activeAngle === a.key ? 'border-primary shadow-md' : shot ? 'border-slate-200 hover:border-primary/50' : 'border-dashed border-slate-300 bg-slate-50 hover:border-primary/60'
@@ -301,6 +321,12 @@ Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
                     <p className="text-[11px] text-slate-400 hidden sm:block">{a.hint}</p>
                   </div>
                 )}
+              </div>
+              {shot && checks[a.key]?.length > 0 && !result && (
+                <div className="mt-1 text-[11px] leading-4 text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-1">
+                  {checks[a.key].map((w, i) => <p key={i}>{w}</p>)}
+                </div>
+              )}
               </div>
             );
           })}

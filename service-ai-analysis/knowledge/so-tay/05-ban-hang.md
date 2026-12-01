@@ -18,10 +18,15 @@ Quy trình của nhân viên bán hàng (NVBH).
 ## Hoàn / trả hàng và đổi hàng
 - Khách gửi yêu cầu trong 7 ngày kể từ khi đơn Đã nhận. Lý do được nhận: hàng móp vỡ rò rỉ, giao sai, sản phẩm lỗi, hết hạn. Không nhận trả vì đổi ý. Mỗi đơn chỉ yêu cầu một lần.
 - Duyệt (hoặc Từ chối kèm lý do) trong 24 giờ làm việc → Tạo đơn GHN lấy hàng (phòng khám trả phí). Lấy hàng thất bại thì tạo lại.
-- Kho nhận hàng → kiểm tra: Không đạt thì từ chối kèm lý do; Đạt thì xử lý theo lựa chọn của khách.
+- Kho nhận hàng → bấm Kiểm tra hàng: chụp 1 - 5 ảnh hàng nhận về, ghi nhận xét (ít nhất 10 ký tự), chọn Đạt hoặc Không đạt. Đạt: chọn Nhập lại kho nếu hàng còn nguyên vẹn bán lại được. Không đạt (hàng đã dùng, khách làm hỏng, không đúng mô tả): ghi lý do báo khách.
+- Chuyển quản lý kiểm tra thực tế khi: Không đạt, hàng lỗi không nhập lại kho, hoặc khách trả lại đơn giao hàng đổi (hoàn lần 2). Quản lý chốt xong mới đổi hàng / hoàn tiền / từ chối được. Người kiểm hàng không tự duyệt kết quả của mình.
+- Hàng đã về kho không từ chối thẳng, phải qua Kiểm tra hàng.
 - Đổi hàng (mặc định): tạo đơn giao hàng đổi 0đ. Hết hàng: đổi sản phẩm khác có tổng giá trị không vượt hàng khách trả, phần chênh còn lại được cộng thành Điểm GlowSkin cho khách; hoặc Chuyển sang hoàn tiền nếu khách đồng ý.
 - Hàng khuyến mãi: không hoàn tiền, lỗi thì chỉ đổi đúng sản phẩm đó (hết hàng thì đổi sản phẩm tương đương không vượt giá đã trả, khách không đồng ý mới hoàn tiền).
-- Hoàn tiền: chuyển khoản theo tài khoản khách khai, nhập mã giao dịch; chọn nhập lại kho nếu hàng còn bán được. Đơn trả bằng điểm thì hoàn điểm, không cần mã giao dịch.
+- Hoàn tiền: hàng đạt thì bấm Chốt hoàn tiền; CSKH chuyển khoản theo tài khoản khách khai và ghi mã giao dịch (NVBH không tự chuyển). Đơn trả bằng điểm thì hệ thống hoàn điểm ngay khi chốt.
+- Khách trả lại đơn giao hàng đổi (hàng đổi lại bị lỗi): tiền hoàn tính theo số tiền khách thực trả ở đơn gốc, trả hết hàng của đơn gốc thì hoàn cả phí ship ban đầu. Ví dụ đơn 350.000đ + ship 44.000đ, đổi hàng rồi trả lần 2 để hoàn tiền: hoàn 394.000đ.
+- Phí GHN lấy hàng hoàn và phí giao hàng đổi do phòng khám trả (trên app GHN ghi "Người gửi trả tiền" là tài khoản GlowSkin), khách không trả.
+- Hàng bị từ chối sau khi đã về kho: liên hệ khách chọn Gửi trả qua GHN (khách trả phí ship khi nhận) hoặc Khách đến lấy (giữ 30 ngày). Khách nhận lại thì bấm Khách đã nhận lại hàng. Quá 30 ngày khách không đến, quản lý hủy hàng.
 
 ## Bán tại quầy
 - Quản lý đơn hàng → Tạo đơn mới. Thuốc kê đơn không có trong danh sách (chỉ bán theo đơn bác sĩ).

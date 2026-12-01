@@ -73,6 +73,7 @@ const Appointment = sequelize.define('Appointment', {
     // Đơn bác sĩ kê lúc kết thúc khám (in đơn thuốc). prescribed_* bị CSKH ghi đè bằng thứ khách mua khi chốt bill, còn đơn này giữ nguyên.
     // { medicines: [{ product_id, quantity, usage }], services, packages, doctor_id, at }
     doctor_prescription: { type: DataTypes.JSONB },
+    print_logs: { type: DataTypes.JSONB },   // ai in chứng từ / phiếu kết quả khám của lần khám này, lúc nào [{ type, by, at }]
     follow_up_date: { type: DataTypes.DATEONLY }, // ngày hẹn tái khám bác sĩ ghi
 });
 
@@ -203,6 +204,12 @@ const Invoice = sequelize.define('Invoice', {
     payment_method: { type: DataTypes.ENUM('VIETQR', 'CASH', 'UNKNOWN', 'POINTS'), defaultValue: 'UNKNOWN' },
     // Chi tiết hoá đơn lúc chốt (báo cáo doanh thu theo nguồn): phí khám, dịch vụ lẻ, gói, mỹ phẩm, giảm giá, cọc tư vấn
     breakdown: { type: DataTypes.JSONB },
+    // Thu chuyển khoản sau khám: bill CSKH chọn (dịch vụ, gói, mỹ phẩm, mã giảm giá) chờ tiền về đúng mã "HD xxxxxx"
+    // { selected_services, selected_packages, selected_medicines, voucher_code, voucher_proof_url, amount, code, cashier_id, cashier_role, created_at, received }
+    pending_checkout: { type: DataTypes.JSONB },
+    // Đối soát tiền thu sau khám: BANK (ngân hàng báo, đã khớp) | MANUAL (CSKH xác nhận tay, chờ quản lý đối chiếu sao kê)
+    // { method, status: VERIFIED | WAITING | DISPUTED, amount, bank_ref, tx_id, by, at, reviewed_by, reviewed_at, review_note }
+    payment_check: { type: DataTypes.JSONB },
 });
 
 const Transaction = sequelize.define('Transaction', {
@@ -681,7 +688,7 @@ const PointTransaction = sequelize.define('PointTransaction', {
 const addMissingColumns = async () => {
     const qi = sequelize.getQueryInterface();
     const added = [];
-    for (const model of [PointTransaction, AttendanceRecord, Consultation, Appointment, Payroll, FollowUpLog, BankTransaction, PatientSafety, SafetyRule, SafetyTarget, SafetySource, SafetyRuleReview]) {
+    for (const model of [PointTransaction, AttendanceRecord, Consultation, Appointment, Invoice, Payroll, FollowUpLog, BankTransaction, PatientSafety, SafetyRule, SafetyTarget, SafetySource, SafetyRuleReview]) {
         const table = model.getTableName();
         const existing = await qi.describeTable(table);
         for (const [name, attr] of Object.entries(model.getAttributes())) {

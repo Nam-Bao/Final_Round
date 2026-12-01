@@ -8,7 +8,7 @@
 // ==========================================
 const axios = require('axios');
 const { Op } = require('sequelize');
-const { sequelize, Product, MaterialSpec, MaterialLot, StockAdjustment, InventoryRequest, Supplier, PurchaseOrder, GoodsReceipt, StockCount } = require('../models');
+const { sequelize, Product, MaterialSpec, MaterialLot, StockAdjustment, InventoryRequest, Supplier, PurchaseOrder, GoodsReceipt, StockCount, StockCountDraft } = require('../models');
 const { sendEmailTo } = require('../utils/mail');
 const { renderPurchaseOrderPdf } = require('../utils/purchaseOrderPdf');
 const { vnDate, disposeHeldLot } = require('../utils/stockLots');
@@ -443,43 +443,218 @@ exports.reviewReceipt = async (req, res) => {
   } catch (error) { await t.rollback(); fail(res, error); }
 };
 
-// ---------------------------------------------------------------- Kiểm kho tuần (mỹ phẩm)
-const countableLots = async (transaction) => {
-  const lots = await MaterialLot.findAll({
-    where: { quantity_left: { [Op.gt]: 0 } }, include: [{ model: Product, attributes: ['id', 'name'], where: { type: 'PRODUCT' } }],
+// ---------------------------------------------------------------- Kiểm kho: mỹ phẩm (NVBH, hàng tuần) | vật tư (KTV, hàng tháng)
+// Ai đếm loại nào; quản lý đếm được cả hai
+const COUNTERS = { PRODUCT: ['SALES'], MATERIAL: ['TECHNICIAN'] };
+const kindOf = (req) => {
+  const kind = String(req.query.kind || req.body?.kind || 'PRODUCT').toUpperCase();
+  if (!COUNTERS[kind]) throw bad('Loại kiểm kho không hợp lệ');
+  if (!isManager(req) && !COUNTERS[kind].includes(req.user.role)) throw bad('Bạn không phụ trách kiểm loại hàng này', 403);
+  return kind;
+};
+const vnMonth = (d = new Date()) => vnDate(d).slice(0, 7);
+const periodOf = (kind) => (kind === 'MATERIAL' ? vnMonth() : isoWeek());
+const KIND_LABEL = { PRODUCT: 'mỹ phẩm', MATERIAL: 'vật tư' };
+
+const countableLots = async (kind, transaction) => {
+  if (kind === 'MATERIAL') {
+    // Vật tư có tồn trên hệ thống nhưng chưa có lô (số tồn cũ): tạo lô tồn đầu kỳ để đếm theo lô
+    const { syncOpeningLots } = require('./material.controller.js');
+    const materials = await Product.findAll({ where: { type: 'MATERIAL' }, transaction });
+    await syncOpeningLots(materials, transaction);
+  }
+  return MaterialLot.findAll({
+    where: { quantity_left: { [Op.gt]: 0 } },
+    include: [{ model: Product, attributes: ['id', 'name', 'type'], where: { type: kind }, include: kind === 'MATERIAL' ? [{ model: MaterialSpec, attributes: ['unit'] }] : [] }],
     order: [[Product, 'name', 'ASC'], ['expiry_date', 'ASC']], transaction,
   });
-  return lots;
 };
 
-// [SALES, MANAGER] Danh sách lô cần đếm — KHÔNG kèm số trên hệ thống (kiểm kho "mù")
-exports.stockCountTemplate = async (req, res) => {
+// Vật tư đã xuất theo buổi dịch vụ (đúng định mức hoặc có ghi lý do) từ lần kiểm trước đến nay
+const usageSince = async (since, transaction) => {
+  const rows = await InventoryRequest.findAll({ where: { type: 'MATERIAL_USAGE', createdAt: { [Op.gte]: since } }, attributes: ['items'], raw: true, transaction });
+  const used = {};
+  for (const r of rows) for (const i of r.items || []) used[i.product_id] = (used[i.product_id] || 0) + Number(i.deducted ?? i.quantity ?? 0);
+  return used;
+};
+
+// ---- Phiếu nháp dùng chung trên server: nhiều người cùng đếm, lô ai đếm thì khóa cho người đó
+const draftFor = async (kind) => {
+  const week = periodOf(kind);
+  // Nháp kỳ trước không gửi thì bỏ (kỳ mới đếm lại theo tồn mới)
+  await StockCountDraft.destroy({ where: { kind, week: { [Op.ne]: week } } });
   try {
-    const lots = await countableLots();
-    const week = isoWeek();
-    const done = await StockCount.findOne({ where: { week }, order: [['createdAt', 'DESC']], attributes: ['code', 'status', 'createdAt'] });
-    const products = await Product.findAll({ where: { type: 'PRODUCT' }, attributes: ['id', 'name'], order: [['name', 'ASC']] });
+    const [row] = await StockCountDraft.findOrCreate({ where: { kind, week }, defaults: { lines: {}, extras: [] } });
+    return row;
+  } catch (e) {
+    if (e.name !== 'SequelizeUniqueConstraintError') throw e;
+    return StockCountDraft.findOne({ where: { kind, week } }); // 2 người mở cùng lúc
+  }
+};
+// Sửa nháp trong transaction có khóa dòng: 2 người lưu cùng lúc không mất dòng của nhau
+const editDraft = async (kind, fn) => {
+  const { id } = await draftFor(kind);
+  const t = await sequelize.transaction();
+  try {
+    const row = await StockCountDraft.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+    const lines = { ...row.lines };
+    const extras = [...row.extras];
+    const result = fn(lines, extras);
+    row.set({ lines, extras });
+    row.changed('lines', true); row.changed('extras', true);
+    await row.save({ transaction: t });
+    await t.commit();
+    return result;
+  } catch (e) { await t.rollback(); throw e; }
+};
+const lockedBy = async (userId, req) => (await staffNames([userId], req.headers.authorization))[userId] || 'người khác';
+const imagesOf = (v) => (Array.isArray(v) ? v : []).filter((u) => /^https:\/\//.test(String(u))).slice(0, 6);
+
+// GET /purchasing/stock-counts/draft?kind= — nháp chung: dòng của mình đủ số; dòng người khác chỉ biết ai đếm, lúc nào
+exports.getStockCountDraft = async (req, res) => {
+  try {
+    const kind = kindOf(req);
+    const row = await draftFor(kind);
+    const me = req.user.id;
+    const ids = [...Object.values(row.lines).map((l) => l.counted_by), ...row.extras.map((x) => x.counted_by)];
+    const names = await staffNames(ids, req.headers.authorization);
+    const mask = (l) => (l.counted_by === me
+      ? { ...l, mine: true, counted_by_name: names[l.counted_by] || null }
+      : { counted_by: l.counted_by, counted_by_name: names[l.counted_by] || null, counted_at: l.counted_at, mine: false });
+    const counters = [...new Set(ids)].map((id) => ({ id, name: names[id] || null, lots: Object.values(row.lines).filter((l) => l.counted_by === id).length }));
     res.status(200).json({
-      week, this_week: done,
-      data: lots.map((l) => ({ lot_id: l.id, product_id: l.product_id, name: l.Product.name, lot_no: l.lot_no, manufacture_date: l.manufacture_date, expiry_date: l.expiry_date, on_hold: Boolean(l.hold_reason) })),
-      products: products.map((p) => ({ id: p.id, name: p.name })),
-      conditions: CONDITIONS,
+      data: {
+        week: row.week, updatedAt: row.updatedAt, counters,
+        lines: Object.fromEntries(Object.entries(row.lines).map(([lotId, l]) => [lotId, mask(l)])),
+        extras: row.extras.map((x) => (x.counted_by === me ? { ...x, mine: true } : { id: x.id, product_id: x.product_id, counted_by: x.counted_by, counted_by_name: names[x.counted_by] || null, mine: false })),
+      },
     });
   } catch (error) { fail(res, error); }
 };
 
-// [SALES, MANAGER] POST /purchasing/stock-counts { lines: [{ lot_id, counted_qty, defect_qty, condition, note, images }], extras: [{ product_id, lot_no, manufacture_date, expiry_date, counted_qty, note, images }], note }
+// PUT /purchasing/stock-counts/draft/lines/:lotId { kind, counted_qty, defect_qty, condition, images, note } — lưu (và nhận) 1 lô
+exports.saveDraftLine = async (req, res) => {
+  try {
+    const kind = kindOf(req);
+    const lotId = req.params.lotId;
+    if (!UUID_RE.test(lotId)) throw bad('Lô không hợp lệ');
+    const lot = await MaterialLot.findByPk(lotId, { include: [{ model: Product, attributes: ['type'] }] });
+    if (!lot || lot.Product?.type !== kind) throw bad('Lô không thuộc danh sách kiểm');
+    const counted = int(req.body.counted_qty);
+    if (!Number.isInteger(counted) || counted < 0 || counted > MAX_QTY) throw bad('Nhập số đếm thực tế');
+    const defect = int(req.body.defect_qty || 0);
+    if (!Number.isInteger(defect) || defect < 0 || defect > counted) throw bad('Số lỗi từ 0 đến số đếm');
+    const me = req.user.id;
+    let owner = null;
+    const line = await editDraft(kind, (lines) => {
+      const cur = lines[lotId];
+      if (cur && cur.counted_by !== me) { owner = cur.counted_by; return null; }
+      lines[lotId] = {
+        counted_qty: counted, defect_qty: defect, condition: CONDITIONS[req.body.condition] ? req.body.condition : 'OK',
+        images: imagesOf(req.body.images), note: text(req.body.note, 300), counted_by: me, counted_at: cur?.counted_at || new Date().toISOString(),
+      };
+      return lines[lotId];
+    });
+    if (owner) throw bad(`Lô này ${await lockedBy(owner, req)} đã đếm. Nhờ người đó sửa hoặc nhả lô`, 409);
+    res.status(200).json({ data: { ...line, mine: true } });
+  } catch (error) { fail(res, error); }
+};
+
+// DELETE /purchasing/stock-counts/draft/lines/:lotId?kind= — nhả lô (người đã đếm; quản lý nhả hộ khi người đó vắng)
+exports.releaseDraftLine = async (req, res) => {
+  try {
+    const kind = kindOf(req);
+    let owner = null;
+    await editDraft(kind, (lines) => {
+      const cur = lines[req.params.lotId];
+      if (!cur) return;
+      if (cur.counted_by !== req.user.id && !isManager(req)) { owner = cur.counted_by; return; }
+      delete lines[req.params.lotId];
+    });
+    if (owner) throw bad(`Lô này ${await lockedBy(owner, req)} đã đếm, chỉ người đó hoặc quản lý nhả được`, 403);
+    res.status(200).json({ message: 'Đã nhả lô, người khác có thể đếm' });
+  } catch (error) { fail(res, error); }
+};
+
+// PUT /purchasing/stock-counts/draft/extras { kind, id?, product_id, lot_no, manufacture_date, expiry_date, counted_qty, note, images } — hàng ngoài danh sách
+exports.saveDraftExtra = async (req, res) => {
+  try {
+    const kind = kindOf(req);
+    const b = req.body || {};
+    if (b.product_id && !(await Product.count({ where: { id: UUID_RE.test(String(b.product_id)) ? b.product_id : null, type: kind } }))) throw bad(`Chọn ${KIND_LABEL[kind]} trong danh sách`);
+    const counted = b.counted_qty === null || b.counted_qty === undefined || b.counted_qty === '' ? null : int(b.counted_qty);
+    if (counted !== null && (!Number.isInteger(counted) || counted < 0 || counted > MAX_QTY)) throw bad('Số đếm không hợp lệ');
+    const me = req.user.id;
+    let owner = null;
+    const extra = await editDraft(kind, (lines, extras) => {
+      const i = b.id ? extras.findIndex((x) => x.id === b.id) : -1;
+      if (i >= 0 && extras[i].counted_by !== me) { owner = extras[i].counted_by; return null; }
+      if (i < 0 && extras.length >= 50) throw bad('Tối đa 50 dòng hàng ngoài danh sách');
+      const x = {
+        id: i >= 0 ? extras[i].id : require('crypto').randomUUID(), product_id: b.product_id || null, lot_no: text(b.lot_no, 50),
+        manufacture_date: isDate(b.manufacture_date) ? b.manufacture_date : null, expiry_date: isDate(b.expiry_date) ? b.expiry_date : null,
+        counted_qty: counted, note: text(b.note, 300), images: imagesOf(b.images), counted_by: me, counted_at: i >= 0 ? extras[i].counted_at : new Date().toISOString(),
+      };
+      if (i >= 0) extras[i] = x; else extras.push(x);
+      return x;
+    });
+    if (owner) throw bad(`Dòng này do ${await lockedBy(owner, req)} thêm`, 409);
+    res.status(200).json({ data: { ...extra, mine: true } });
+  } catch (error) { fail(res, error); }
+};
+
+exports.deleteDraftExtra = async (req, res) => {
+  try {
+    const kind = kindOf(req);
+    let owner = null;
+    await editDraft(kind, (lines, extras) => {
+      const i = extras.findIndex((x) => x.id === req.params.id);
+      if (i < 0) return;
+      if (extras[i].counted_by !== req.user.id && !isManager(req)) { owner = extras[i].counted_by; return; }
+      extras.splice(i, 1);
+    });
+    if (owner) throw bad('Chỉ người thêm dòng này hoặc quản lý xóa được', 403);
+    res.status(200).json({ message: 'Đã xóa dòng' });
+  } catch (error) { fail(res, error); }
+};
+
+// [SALES / TECHNICIAN, MANAGER] Danh sách lô cần đếm — KHÔNG kèm số trên hệ thống (kiểm kho "mù")
+exports.stockCountTemplate = async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const kind = kindOf(req);
+    const lots = await countableLots(kind, t);
+    await t.commit();
+    const week = periodOf(kind);
+    const done = await StockCount.findOne({ where: { week, kind }, order: [['createdAt', 'DESC']], attributes: ['code', 'status', 'createdAt'] });
+    const products = await Product.findAll({ where: { type: kind }, attributes: ['id', 'name'], include: kind === 'MATERIAL' ? [{ model: MaterialSpec, attributes: ['unit'] }] : [], order: [['name', 'ASC']] });
+    res.status(200).json({
+      kind, week, this_week: done,
+      data: lots.map((l) => ({ lot_id: l.id, product_id: l.product_id, name: l.Product.name, unit: l.Product.MaterialSpec?.unit || null, lot_no: l.lot_no, manufacture_date: l.manufacture_date, expiry_date: l.expiry_date, on_hold: Boolean(l.hold_reason) })),
+      products: products.map((p) => ({ id: p.id, name: p.name, unit: p.MaterialSpec?.unit || null })),
+      conditions: CONDITIONS,
+    });
+  } catch (error) { if (!t.finished) await t.rollback(); fail(res, error); }
+};
+
+// [SALES / TECHNICIAN, MANAGER] POST /purchasing/stock-counts { kind, note } — gửi phiếu từ nháp chung (mọi người đã đếm đủ lô)
 exports.submitStockCount = async (req, res) => {
   const t = await sequelize.transaction();
   try {
-    const lots = await countableLots(t);
+    const kind = kindOf(req);
+    const lots = await countableLots(kind, t);
     const lotOf = Object.fromEntries(lots.map((l) => [l.id, l]));
-    const input = Array.isArray(req.body.lines) ? req.body.lines : [];
+    const draft = await StockCountDraft.findOne({ where: { kind, week: periodOf(kind) }, transaction: t, lock: t.LOCK.UPDATE });
+    if (!draft) throw bad('Chưa có ai đếm lô nào');
+    // Xếp theo thứ tự danh sách đếm (tên, hạn dùng), không theo thứ tự mọi người đếm
+    const order = Object.fromEntries(lots.map((l, i) => [l.id, i]));
+    const input = Object.entries(draft.lines).map(([lot_id, l]) => ({ ...l, lot_id })).sort((x, y) => (order[x.lot_id] ?? 1e9) - (order[y.lot_id] ?? 1e9));
+    const counters = [...new Set([...input.map((l) => l.counted_by), ...draft.extras.map((x) => x.counted_by)].filter(Boolean))];
     const seen = new Set();
     const lines = [];
     for (const d of input) {
       const lot = UUID_RE.test(String(d?.lot_id || '')) && (lotOf[d.lot_id] || await MaterialLot.findByPk(d.lot_id, { include: [{ model: Product, attributes: ['id', 'name', 'type'] }], transaction: t }));
-      if (!lot || lot.Product?.type === 'MATERIAL' || seen.has(lot.id)) throw bad('Dòng kiểm kho không hợp lệ');
+      if (!lot || lot.Product?.type !== kind || seen.has(lot.id)) throw bad('Dòng kiểm kho không hợp lệ');
       seen.add(lot.id);
       const counted = int(d.counted_qty);
       const defect = int(d.defect_qty || 0);
@@ -489,57 +664,71 @@ exports.submitStockCount = async (req, res) => {
       const images = (Array.isArray(d.images) ? d.images : []).filter((u) => /^https:\/\//.test(String(u))).slice(0, 6);
       if (defect > 0 && (condition === 'OK' || !images.length)) throw bad(`${lot.Product.name} (lô ${lot.lot_no}): chọn tình trạng lỗi và chụp ảnh`);
       lines.push({
-        product_id: lot.product_id, name: lot.Product.name, lot_id: lot.id, lot_no: lot.lot_no, expiry_date: lot.expiry_date, on_hold: Boolean(lot.hold_reason),
-        system_qty: lot.quantity_left, counted_qty: counted, defect_qty: defect, condition, note: text(d.note, 300), images, extra: false,
+        product_id: lot.product_id, name: lot.Product.name, unit: lot.Product.MaterialSpec?.unit || null, lot_id: lot.id, lot_no: lot.lot_no, expiry_date: lot.expiry_date, on_hold: Boolean(lot.hold_reason),
+        system_qty: lot.quantity_left, counted_qty: counted, defect_qty: defect, condition, note: text(d.note, 300), images, extra: false, counted_by: d.counted_by,
       });
     }
     const missing = lots.filter((l) => !seen.has(l.id));
     if (missing.length) throw bad(`Còn ${missing.length} lô chưa đếm (vd ${missing[0].Product.name} - lô ${missing[0].lot_no})`);
-    const productIds = new Set((await Product.findAll({ where: { type: 'PRODUCT' }, attributes: ['id'], raw: true, transaction: t })).map((p) => p.id));
-    const names = Object.fromEntries((await Product.findAll({ where: { type: 'PRODUCT' }, attributes: ['id', 'name'], raw: true, transaction: t })).map((p) => [p.id, p.name]));
-    for (const d of (Array.isArray(req.body.extras) ? req.body.extras : []).slice(0, 50)) {
+    const allProducts = await Product.findAll({ where: { type: kind }, attributes: ['id', 'name'], include: kind === 'MATERIAL' ? [{ model: MaterialSpec, attributes: ['unit'] }] : [], transaction: t });
+    const productIds = new Set(allProducts.map((p) => p.id));
+    const names = Object.fromEntries(allProducts.map((p) => [p.id, p.name]));
+    const units = Object.fromEntries(allProducts.map((p) => [p.id, p.MaterialSpec?.unit || null]));
+    for (const d of draft.extras.slice(0, 50)) {
       if (!productIds.has(d?.product_id)) throw bad('Hàng ngoài danh sách: chọn sản phẩm');
       const counted = int(d.counted_qty);
       if (!Number.isInteger(counted) || counted < 1 || counted > MAX_QTY) throw bad(`${names[d.product_id]}: số đếm phải lớn hơn 0`);
       if (!text(d.lot_no, 50) || !isDate(d.expiry_date)) throw bad(`${names[d.product_id]}: nhập số lô và hạn sử dụng của hàng ngoài danh sách`);
       lines.push({
-        product_id: d.product_id, name: names[d.product_id], lot_id: null, lot_no: text(d.lot_no, 50), manufacture_date: isDate(d.manufacture_date) ? d.manufacture_date : null, expiry_date: d.expiry_date,
+        product_id: d.product_id, name: names[d.product_id], unit: units[d.product_id], lot_id: null, lot_no: text(d.lot_no, 50), manufacture_date: isDate(d.manufacture_date) ? d.manufacture_date : null, expiry_date: d.expiry_date,
         on_hold: false, system_qty: 0, counted_qty: counted, defect_qty: 0, condition: 'OK', note: text(d.note, 300),
-        images: (Array.isArray(d.images) ? d.images : []).filter((u) => /^https:\/\//.test(String(u))).slice(0, 6), extra: true,
+        images: (Array.isArray(d.images) ? d.images : []).filter((u) => /^https:\/\//.test(String(u))).slice(0, 6), extra: true, counted_by: d.counted_by,
       });
     }
-    if (!lines.length) throw bad('Kho chưa có lô mỹ phẩm nào để kiểm');
+    if (!lines.length) throw bad(`Kho chưa có lô ${KIND_LABEL[kind]} nào để kiểm`);
     const diffs = lines.filter((l) => l.extra || l.counted_qty !== l.system_qty || l.defect_qty > 0);
+    let usage = null;
+    if (kind === 'MATERIAL') {
+      // Hao hụt so với định mức: lượng xuất theo buổi từ lần kiểm vật tư trước (lần đầu: 30 ngày gần nhất)
+      const last = await StockCount.findOne({ where: { kind }, order: [['createdAt', 'DESC']], attributes: ['createdAt'], transaction: t });
+      const since = last ? last.createdAt : new Date(Date.now() - 30 * 86400000);
+      const used = await usageSince(since, t);
+      usage = allProducts.filter((p) => used[p.id] || lines.some((l) => l.product_id === p.id))
+        .map((p) => ({ product_id: p.id, name: p.name, unit: units[p.id], used: used[p.id] || 0, since }));
+    }
     const row = await StockCount.create({
-      code: await nextCode(StockCount, 'KK', t), week: isoWeek(), status: diffs.length ? 'PENDING_REVIEW' : 'MATCHED', lines,
-      note: text(req.body.note, 1000) || null, counted_by: req.user.id,
+      code: await nextCode(StockCount, kind === 'MATERIAL' ? 'KV' : 'KK', t), kind, week: periodOf(kind), status: diffs.length ? 'PENDING_REVIEW' : 'MATCHED', lines, usage,
+      note: text(req.body.note, 1000) || null, counted_by: req.user.id, counters: [...new Set([...counters, req.user.id])],
     }, { transaction: t });
+    await draft.destroy({ transaction: t });
     await t.commit();
     if (diffs.length) {
       sendEmailTo({
         template: 'STOCK_COUNT_REVIEW', key: `STOCK_COUNT_REVIEW:${row.id}`, to_role: 'GEN_MANAGER',
         data: {
-          count_code: row.code, week: row.week, diff_count: diffs.length,
+          count_code: row.code, week: kind === 'MATERIAL' ? `vật tư tháng ${row.week}` : row.week, diff_count: diffs.length,
           lines: diffs.map((l) => ({ name: l.name, lot_no: l.lot_no, problem: l.extra ? `Hàng ngoài danh sách: ${l.counted_qty}` : [l.counted_qty !== l.system_qty ? `${l.counted_qty - l.system_qty > 0 ? '+' : ''}${l.counted_qty - l.system_qty}` : null, l.defect_qty ? `${l.defect_qty} lỗi` : null].filter(Boolean).join(', ') })),
         },
       }).catch(() => {});
     }
-    // NVBH không thấy số hệ thống, chỉ biết khớp hay cần quản lý kiểm tra
+    // Người đếm không thấy số hệ thống, chỉ biết khớp hay cần quản lý kiểm tra
     res.status(201).json({ message: diffs.length ? `Đã gửi phiếu ${row.code}. Có ${diffs.length} dòng chênh lệch / lỗi, đã báo quản lý kiểm tra` : `Đã gửi phiếu ${row.code}, số đếm khớp hệ thống`, data: { id: row.id, code: row.code, status: row.status } });
   } catch (error) { await t.rollback(); fail(res, error); }
 };
 
 exports.listStockCounts = async (req, res) => {
   try {
-    const rows = await StockCount.findAll({ order: [['createdAt', 'DESC']], limit: 100 });
-    const names = await staffNames(rows.flatMap((r) => [r.counted_by, r.reviewed_by]), req.headers.authorization);
+    const kind = kindOf(req);
+    const rows = await StockCount.findAll({ where: { kind }, order: [['createdAt', 'DESC']], limit: 100 });
+    const names = await staffNames(rows.flatMap((r) => [r.counted_by, r.reviewed_by, ...(r.counters || [])]), req.headers.authorization);
     const manager = isManager(req);
     res.status(200).json({
       data: rows.map((r) => {
         const j = r.toJSON();
-        // NVBH không xem số trên hệ thống (tránh đếm theo số có sẵn ở lần sau)
+        // Người đếm không xem số trên hệ thống (tránh đếm theo số có sẵn ở lần sau)
         const lines = manager ? j.lines : j.lines.map(({ system_qty, final_qty, ...l }) => l);
-        return { ...j, lines, diff_count: j.lines.filter((l) => l.extra || l.counted_qty !== l.system_qty || l.defect_qty > 0).length, counted_by_name: names[j.counted_by] || null, reviewed_by_name: names[j.reviewed_by] || null };
+        return { ...j, lines: lines.map((l) => ({ ...l, counted_by_name: names[l.counted_by] || null })), usage: manager ? j.usage : null,
+          counter_names: (j.counters || [j.counted_by]).map((id) => names[id]).filter(Boolean), diff_count: j.lines.filter((l) => l.extra || l.counted_qty !== l.system_qty || l.defect_qty > 0).length, counted_by_name: names[j.counted_by] || null, reviewed_by_name: names[j.reviewed_by] || null };
       }),
     });
   } catch (error) { fail(res, error); }
@@ -555,7 +744,7 @@ exports.reviewStockCount = async (req, res) => {
     const row = await StockCount.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!row) throw bad('Không tìm thấy phiếu', 404);
     if (row.status !== 'PENDING_REVIEW') throw bad('Phiếu đã được xử lý', 409);
-    if (row.counted_by === req.user.id) throw bad('Người đếm không tự duyệt phiếu kiểm kho của mình', 403);
+    if (row.counted_by === req.user.id || (row.counters || []).includes(req.user.id)) throw bad('Người đã đếm không tự duyệt phiếu kiểm kho này', 403);
     if (req.body.checked !== true) throw bad('Xác nhận đã đếm lại thực tế');
     const note = text(req.body.note, 1000);
     if (note.length < 10) throw bad('Ghi kết quả đếm lại / nguyên nhân chênh lệch (ít nhất 10 ký tự)');
@@ -570,7 +759,13 @@ exports.reviewStockCount = async (req, res) => {
       const delta = final - l.system_qty;
       if (!delta) continue;
       const reason = `Kiểm kho ${row.code}: ${note}`.slice(0, 500);
-      if (l.extra) {
+      if (l.extra && row.kind === 'MATERIAL') {
+        // Vật tư tìm thấy ngoài danh sách: nhập thành lô mới (vật tư hết hạn bị chặn lúc xuất theo lô)
+        const lot = await MaterialLot.create({ product_id: l.product_id, lot_no: l.lot_no, manufacture_date: l.manufacture_date || null, expiry_date: l.expiry_date, quantity_received: final, quantity_left: final }, { transaction: t });
+        await Product.increment('stock_quantity', { by: final, where: { id: l.product_id }, transaction: t });
+        await StockAdjustment.create({ product_id: l.product_id, lot_id: lot.id, lot_no: lot.lot_no, quantity_before: 0, quantity_after: final, reason, adjusted_by: req.user.id }, { transaction: t });
+        l.lot_id = lot.id;
+      } else if (l.extra) {
         const sellable = l.expiry_date > vnDate();
         const lot = await MaterialLot.create({ product_id: l.product_id, lot_no: l.lot_no, manufacture_date: l.manufacture_date || null, expiry_date: l.expiry_date, quantity_received: final, quantity_left: final, ...(sellable ? {} : { hold_reason: 'EXPIRED', hold_at: new Date() }) }, { transaction: t });
         if (sellable) await Product.increment('stock_quantity', { by: final, where: { id: l.product_id }, transaction: t });
@@ -583,7 +778,10 @@ exports.reviewStockCount = async (req, res) => {
         const applied = after - lot.quantity_left;
         await StockAdjustment.create({ product_id: lot.product_id, lot_id: lot.id, lot_no: lot.lot_no, quantity_before: lot.quantity_left, quantity_after: after, reason, adjusted_by: req.user.id }, { transaction: t });
         await lot.update({ quantity_left: after }, { transaction: t });
-        if (!lot.hold_reason && lot.expiry_date >= vnDate() && applied) {
+        if (row.kind === 'MATERIAL' && applied) {
+          // Tồn vật tư tính cả lô hết hạn (giống kiểm kê vật tư)
+          await Product.update({ stock_quantity: sequelize.literal(`GREATEST(stock_quantity + (${applied}), 0)`) }, { where: { id: lot.product_id }, transaction: t });
+        } else if (row.kind !== 'MATERIAL' && !lot.hold_reason && lot.expiry_date >= vnDate() && applied) {
           await Product.update({ stock_quantity: sequelize.literal(`GREATEST(stock_quantity + (${applied}), 0)`) }, { where: { id: lot.product_id }, transaction: t });
         }
       }
@@ -623,4 +821,5 @@ exports.productLots = async (req, res) => {
 };
 
 module.exports.isoWeek = isoWeek;
+module.exports.vnMonth = vnMonth;
 module.exports.CONDITIONS = CONDITIONS;

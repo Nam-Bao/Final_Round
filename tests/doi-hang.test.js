@@ -27,6 +27,8 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
 (async () => {
   const cskh = await I.User.findOne({ where: { email: 'cskh.test@test.local' } });
   const tSales = sign(crypto.randomUUID(), 'SALES');
+  const tManager = sign(crypto.randomUUID(), 'GEN_MANAGER');
+  const tCskh = sign(cskh.id, 'CONSULTANT');
   const [s0, b0] = await call('POST', '/identity/users/walk-in', sign(cskh.id, 'CONSULTANT'), { full_name: 'Test Doi Hang', phone: `09${crypto.randomInt(10000000, 99999999)}` });
   if (s0 !== 201) throw new Error(JSON.stringify(b0));
   made.users.push(b0.data.userId);
@@ -51,6 +53,18 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
     await call('PUT', `/commerce/returns/admin/${id}/approve`, tSales, {});
     await C.OrderReturn.update({ status: 'PICKING', tracking_code: `TRT${crypto.randomInt(1e9)}` }, { where: { id } }); // thay cho GHN lấy hàng thật
     return call('PUT', `/commerce/returns/admin/${id}/receive`, tSales, {});
+  };
+  // NVBH kiểm hàng đạt (ảnh + nhận xét). Không nhập lại kho => quản lý kiểm tra thực tế rồi mới đổi / hoàn
+  const inspectOk = async (id, restock) => {
+    const r = await call('PUT', `/commerce/returns/admin/${id}/inspect`, tSales, { result: 'PASS', note: 'Đúng lỗi khách báo, hàng còn đủ hộp', images: IMG, restock });
+    if (!restock) await call('PUT', `/commerce/returns/admin/${id}/review`, tManager, { checked: true, result: 'PASS', restock: false, note: 'Quản lý đã kiểm tra thực tế hàng lỗi' });
+    return r;
+  };
+  // Hoàn tiền: NVBH chốt => CSKH chuyển khoản, ghi mã giao dịch
+  const refund = async (id, ref) => {
+    const r = await call('PUT', `/commerce/returns/admin/${id}/request-refund`, tSales, {});
+    if (r[0] !== 200) return r;
+    return call('PUT', `/commerce/returns/admin/${id}/refund`, tCskh, { refund_ref: ref });
   };
   let s, b;
 
@@ -94,12 +108,13 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
   section('3. Đổi đúng sản phẩm');
   [s, b] = await toReceived(rA);
   check('Kho nhận hàng trả, chờ kiểm tra', s === 200 && (await C.OrderReturn.findByPk(rA)).status === 'RECEIVED', `${s} ${b.message}`);
-  [s, b] = await call('PUT', `/commerce/returns/admin/${rA}/refund`, tSales, { refund_ref: 'FT-TEST-1', restock: true });
+  await inspectOk(rA, true);
+  [s, b] = await call('PUT', `/commerce/returns/admin/${rA}/request-refund`, tSales, {});
   check('Khách chọn đổi: không ghi hoàn tiền được', s === 400, `${s} ${b.message}`);
   [s] = await call('PUT', `/commerce/returns/admin/${rA}/exchange`, cust.token, {});
   check('Khách không tự tạo đổi hàng được', s === 403, s);
   let st = await stock(cheap);
-  [s, b] = await call('PUT', `/commerce/returns/admin/${rA}/exchange`, tSales, { restock: true });
+  [s, b] = await call('PUT', `/commerce/returns/admin/${rA}/exchange`, tSales, {});
   let ret = await C.OrderReturn.findByPk(rA);
   const ex = ret.exchange_order_id && await C.Order.findByPk(ret.exchange_order_id);
   const exDet = ex ? await C.OrderDetail.findAll({ where: { order_id: ex.id }, raw: true }) : [];
@@ -115,6 +130,7 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
 
   section('4. Hàng khuyến mãi chỉ đổi đúng sản phẩm');
   await toReceived(rS);
+  await inspectOk(rS, false);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rS}/to-refund`, tSales, BANK);
   check('Không chuyển hàng khuyến mãi sang hoàn tiền', s === 400, `${s} ${b.message}`);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rS}/exchange`, tSales, { items: [{ product_id: cheap.id, quantity: 1 }] });
@@ -134,6 +150,7 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
   [, b] = await ask(D.order.id, D.details[0]);
   const rD = b.data.id;
   await toReceived(rD);
+  await inspectOk(rD, false);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rD}/exchange`, tSales, { items: [{ product_id: pricey.id, quantity: 1 }] });
   check('Đổi sang sản phẩm đắt hơn hàng trả: bị chặn', s === 400 && /vượt/.test(b.message), `${s} ${b.message}`);
   await C.Product.update({ stock_quantity: 0 }, { where: { id: mid.id } });
@@ -149,22 +166,25 @@ const ADDR = { recipient_name: 'Khach Test', shipping_phone: '0900000000', shipp
   [, b] = await ask(E.order.id, E.details[0]);
   const rE = b.data.id;
   await toReceived(rE);
+  await inspectOk(rE, false);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rE}/to-refund`, tSales, { ...BANK, bank_account: '12' });
   check('Chuyển sang hoàn tiền với số tài khoản sai: bị chặn', s === 400, `${s} ${b.message}`);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rE}/to-refund`, tSales, BANK);
   check('Chuyển sang hoàn tiền (khách đồng ý)', s === 200 && (await C.OrderReturn.findByPk(rE)).resolution === 'REFUND', `${s} ${b.message}`);
-  [s, b] = await call('PUT', `/commerce/returns/admin/${rE}/refund`, tSales, { refund_ref: 'FT-TEST-2', restock: false });
-  check('Ghi nhận hoàn tiền sau khi chuyển', s === 200 && (await C.OrderReturn.findByPk(rE)).status === 'REFUNDED', `${s} ${b.message}`);
+  [s, b] = await refund(rE, 'FT-TEST-2');
+  check('NVBH chốt, CSKH chuyển khoản rồi ghi nhận hoàn tiền', s === 200 && (await C.OrderReturn.findByPk(rE)).status === 'REFUNDED', `${s} ${b.message}`);
 
   section('6. Hoàn tiền như cũ');
   await toReceived(rR);
+  await inspectOk(rR, true);
   [s, b] = await call('PUT', `/commerce/returns/admin/${rR}/exchange`, tSales, {});
   check('Khách chọn hoàn tiền: nhân viên không tự đổi hàng thay', s === 400 && !(await C.OrderReturn.findByPk(rR)).exchange_order_id, `${s} ${b.message}`);
   const R2 = await completedOrder([{ p: cheap, qty: 1, price: Number(cheap.price) }]);
   [, b] = await ask(R2.order.id, R2.details[0], { resolution: 'REFUND', ...BANK });
   const rR2 = b.data.id;
   await toReceived(rR2);
-  [s, b] = await call('PUT', `/commerce/returns/admin/${rR2}/refund`, tSales, { refund_ref: 'FT-TEST-3', restock: true });
+  await inspectOk(rR2, true);
+  [s, b] = await refund(rR2, 'FT-TEST-3');
   check('Yêu cầu hoàn tiền (hàng thường): hoàn tiền như trước', s === 200 && (await C.OrderReturn.findByPk(rR2)).status === 'REFUNDED', `${s} ${b.message}`);
 })().catch((e) => out.push(`FAIL  LỖI SCRIPT: ${e.stack}`)).finally(async () => {
   try {
