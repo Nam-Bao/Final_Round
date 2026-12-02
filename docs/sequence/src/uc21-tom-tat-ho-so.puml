@@ -1,0 +1,51 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Bác sĩ" as D
+boundary "Sổ y bạ" as UI
+control "service-ai-analysis" as AI
+control "service-booking\n/ identity" as SV
+actor "Gemini" as GM <<hệ thống ngoài>>
+database "medical_db" as DB
+D -> UI : Bấm Tóm tắt hồ sơ
+UI -> AI : POST /patient-summary
+AI -> SV : Kiểm tra đồng ý, lấy hồ sơ khám
+alt Chưa đồng ý
+  AI --> UI : Nút bị khóa
+else
+  AI -> AI : Bỏ định danh, đánh mã E1, E2...
+  AI -> DB : Tìm bản tóm tắt cũ cùng dấu hồ sơ
+  alt Hồ sơ chưa đổi
+    DB --> AI : Bản tóm tắt cũ
+  else Có thay đổi
+    AI -> GM : Hồ sơ đã bỏ định danh
+    GM --> AI : Các ý kèm mã bản ghi
+    AI -> AI : Bỏ ý có mã không hợp lệ
+    AI -> DB : Lưu bản tóm tắt
+  end
+  AI -> DB : Ghi nhật ký người xem
+  AI --> UI : Tóm tắt có nguồn
+end
+@enduml

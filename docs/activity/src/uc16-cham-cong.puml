@@ -1,0 +1,39 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Nhân viên|
+|Quản lý chung|
+|Hệ thống|
+|Hệ thống|
+start
+:Hiển thị mã QR, đổi sau 20 giây;
+|Nhân viên|
+:Quét mã QR;
+:Chụp ảnh khuôn mặt;
+|Hệ thống|
+if (Mã còn hạn và có ca đang mở?) then (không)
+  :Báo lỗi;
+  stop
+endif
+:So khuôn mặt với ảnh gốc;
+if (Khớp?) then (không)
+  :Gắn cờ, báo quản lý xem lại;
+endif
+:Ghi giờ vào / ra ca;
+if (Đi muộn?) then (có)
+  |Nhân viên|
+  :Gửi giải trình trong 24 giờ;
+  |Quản lý chung|
+  :Duyệt hoặc từ chối giải trình;
+endif
+stop
+@enduml

@@ -1,0 +1,40 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Sổ lịch khám / Đơn hàng" as UI
+control "service-booking\n/ service-commerce" as SV
+database "CSDL" as DB
+U -> UI : Bấm tải PDF
+UI -> SV : GET /.../pdf
+SV -> DB : Kiểm tra chủ sở hữu, đọc hóa đơn đã lưu
+alt Không phải của khách
+  SV --> UI : 404 Không tìm thấy
+else
+  SV -> SV : Tạo PDF A5 (pdfmake)
+  SV --> UI : File PDF
+  UI --> U : Tải về máy
+end
+@enduml

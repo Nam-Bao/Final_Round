@@ -1,0 +1,43 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Trang đăng ký" as UI
+control "service-identity" as ID
+database "identity_db" as DB
+U -> UI : Nhập họ tên, email, SĐT, mật khẩu (mã hồ sơ)
+UI -> ID : POST /auth/register
+ID -> DB : Email đã tồn tại?
+alt Email đã dùng
+  ID --> UI : 409 Email này đã được sử dụng
+else Có mã hồ sơ tại quầy
+  ID -> DB : Kiểm tra SĐT + mã, số lần thử
+  ID -> DB : Gắn email, mật khẩu vào tài khoản tạm
+  ID --> UI : Đăng ký thành công, đã liên kết hồ sơ
+else Khách mới
+  ID -> DB : Tạo User (CUSTOMER), Profile, PatientProfile "Bản thân"
+  ID --> UI : Đăng ký thành công
+end
+@enduml

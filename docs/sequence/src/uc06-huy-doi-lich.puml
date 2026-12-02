@@ -1,0 +1,55 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Sổ lịch khám" as UI
+control "service-booking" as BK
+database "booking_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+U -> UI : Chọn lịch đã xác nhận
+alt Đổi lịch
+  U -> UI : Chọn giờ mới, xác nhận
+  UI -> BK : PATCH /appointments/:id/reschedule
+  BK -> DB : Kiểm tra đã đổi lần nào chưa, còn trên 24 giờ
+  alt Không đủ điều kiện
+    BK --> UI : Báo liên hệ CSKH
+  else Hợp lệ
+    BK -> DB : Cập nhật giờ mới
+    BK -> MAIL : Email đổi lịch
+    BK --> UI : Đổi lịch thành công
+  end
+else Hủy lịch
+  UI -> BK : Xem trước khoản cọc
+  BK --> UI : Hoàn / mất cọc theo mốc 24 giờ
+  U -> UI : Xác nhận (chọn hoàn tiền hoặc điểm)
+  UI -> BK : POST /appointments/:id/cancel
+  alt Trước 24 giờ
+    BK -> DB : Hủy, ghi chờ hoàn cọc hoặc cộng điểm GlowSkin
+  else Sau mốc 24 giờ
+    BK -> DB : Hủy, ghi mất cọc
+  end
+  BK --> UI : Đã hủy lịch
+end
+@enduml

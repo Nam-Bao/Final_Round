@@ -1,0 +1,60 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Khách hàng|
+|Nhân viên bán hàng|
+|Quản lý chung|
+|CSKH|
+|Hệ thống|
+|Khách hàng|
+start
+:Gửi yêu cầu hoàn trả kèm ảnh;
+|Hệ thống|
+if (Đơn nhận chưa quá 7 ngày?) then (không)
+  :Không cho tạo yêu cầu;
+  stop
+endif
+:Tính tiền hoàn theo đơn gốc, ghi lần n;
+|Nhân viên bán hàng|
+if (Duyệt?) then (từ chối)
+  :Ghi lý do;
+  stop
+endif
+:Tạo đơn GHN lấy hàng;
+:Kiểm tra hàng: ảnh, nhận xét, nhập lại kho?;
+|Hệ thống|
+if (Đạt, nhập kho và là lần đầu?) then (không)
+  |Quản lý chung|
+  :Kiểm tra thực tế, chốt kết quả;
+  if (Đạt?) then (không)
+    |Nhân viên bán hàng|
+    :Gửi trả khách / chờ khách đến lấy;
+    stop
+  endif
+endif
+|Nhân viên bán hàng|
+if (Cách xử lý?) then (đổi hàng)
+  :Tạo đơn đổi 0 đ, giao hàng thay thế;
+else (hoàn tiền)
+  :Chốt hoàn tiền;
+  |Hệ thống|
+  if (Đơn trả bằng điểm?) then (có)
+    :Cộng lại điểm GlowSkin;
+  else (không)
+    |CSKH|
+    :Chuyển khoản, nhập mã giao dịch;
+  endif
+endif
+|Hệ thống|
+:Ghi kết quả, gửi email khách;
+stop
+@enduml

@@ -1,0 +1,41 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Kỹ thuật viên|
+|Quản lý chung|
+|Hệ thống|
+|Kỹ thuật viên|
+start
+:Mở Kiểm vật tư, bấm "Bắt đầu";
+|Hệ thống|
+:Liệt kê lô vật tư (không có số hệ thống);
+|Kỹ thuật viên|
+repeat
+  :Nhập số đếm, lỗi một lô;
+  |Hệ thống|
+  :Lưu nháp, khóa lô cho người đếm;
+  |Kỹ thuật viên|
+repeat while (Còn lô chưa đếm?) is (còn)
+:Bấm "Gửi phiếu";
+|Hệ thống|
+:So với số hệ thống, tính hao hụt;
+if (Có lệch?) then (có)
+  :Báo quản lý;
+  |Quản lý chung|
+  :Xem hao hụt, đếm lại, chốt số;
+  |Hệ thống|
+  :Điều chỉnh lô, tồn vật tư;
+else (không)
+  :Phiếu hoàn tất;
+endif
+stop
+@enduml

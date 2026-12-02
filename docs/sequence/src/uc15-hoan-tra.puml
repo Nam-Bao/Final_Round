@@ -1,0 +1,59 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+actor "NV bán hàng" as S
+actor "Quản lý" as M
+actor "CSKH" as C
+boundary "Web" as UI
+control "service-commerce" as CM
+actor "GHN" as GHN <<hệ thống ngoài>>
+database "commerce_db" as DB
+U -> UI : Yêu cầu hoàn trả (sản phẩm, lý do, ảnh)
+UI -> CM : POST /returns
+CM -> DB : Lưu yêu cầu lần n, số tiền hoàn theo đơn gốc
+S -> UI : Duyệt, tạo đơn lấy hàng
+CM -> GHN : Tạo đơn lấy hàng
+GHN -> CM : Webhook hàng về kho
+S -> UI : Kiểm tra hàng (ảnh, nhận xét, nhập lại kho?)
+UI -> CM : POST kiểm tra hàng
+alt Hàng lỗi / không nhập kho / lần 2 trở đi
+  CM --> M : Chờ quản lý kiểm tra
+  M -> UI : Kiểm tra thực tế, chốt Đạt / Không đạt
+  UI -> CM : POST kết quả kiểm tra
+end
+alt Không đạt
+  S -> UI : Gửi trả khách qua GHN / chờ khách đến lấy
+else Đổi hàng
+  S -> UI : Tạo đơn đổi 0 đ
+else Hoàn tiền
+  S -> UI : Chốt hoàn tiền
+  CM -> DB : Đơn trả bằng điểm: cộng lại điểm; đơn trả tiền: chờ CSKH
+  C -> UI : Đã chuyển khoản, nhập mã giao dịch
+  UI -> CM : POST xác nhận hoàn tiền
+  CM -> DB : Đã hoàn tiền, ghi khoản hoàn vào đối soát
+end
+CM --> U : Email kết quả
+@enduml

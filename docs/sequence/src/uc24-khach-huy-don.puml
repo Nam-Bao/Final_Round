@@ -1,0 +1,45 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Đơn hàng mỹ phẩm" as UI
+control "service-commerce" as CM
+control "service-booking" as BK
+database "commerce_db" as DB
+U -> UI : Bấm Hủy đơn
+UI -> CM : POST /orders/:id/cancel
+CM -> DB : Kiểm tra đơn chưa có vận đơn GHN
+alt Đã giao cho GHN
+  CM --> UI : Không còn hủy được
+else
+  CM -> DB : Hủy đơn, cộng lại kho
+  alt Đã trả bằng điểm / chọn nhận điểm
+    CM -> BK : Cộng điểm GlowSkin
+  else Chọn hoàn tiền
+    CM -> DB : Chờ hoàn tiền (kèm tài khoản)
+  end
+  CM --> UI : Đã hủy đơn
+end
+@enduml

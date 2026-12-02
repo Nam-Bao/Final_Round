@@ -1,0 +1,50 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "CSKH" as U
+boundary "Thu tiền khách" as UI
+control "service-booking" as BK
+control "service-commerce" as CM
+actor "SePay" as SP <<hệ thống ngoài>>
+database "booking_db" as DB
+U -> UI : Chọn khách đã khám xong
+UI -> BK : GET hóa đơn tạm tính
+BK --> UI : Phí khám, dịch vụ, gói, sản phẩm, cọc
+U -> UI : Thêm sản phẩm, mã giảm giá, chọn cách trả
+UI -> BK : Áp dụng mã, sàng lọc sản phẩm mua thêm
+BK --> UI : Số phải thu
+alt Tiền mặt
+  U -> UI : Chốt hóa đơn
+  UI -> BK : POST chốt hóa đơn (tiền mặt)
+else Chuyển khoản
+  UI -> BK : POST lập bill chờ
+  BK --> UI : Mã VietQR nội dung HD xxxxxx
+  SP -> BK : Webhook tiền vào (HD xxxxxx)
+  BK -> BK : So mã và số tiền
+end
+BK -> DB : Hóa đơn đã thanh toán, gói, buổi dịch vụ
+BK -> CM : Tạo đơn mỹ phẩm tại quầy, trừ kho
+BK --> UI : Hộp in phiếu thanh toán A5
+@enduml

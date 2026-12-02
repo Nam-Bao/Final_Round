@@ -9,17 +9,18 @@ Mở và chỉnh sửa bằng https://demo.bpmn.io (kéo thả file vào trang) 
 |---|---|
 | 01 | Đặt lịch khám online và thanh toán cọc |
 | 02 | Hủy, đổi lịch và khách không đến |
-| 03 | Tiếp nhận và khám tại phòng khám |
+| 03 | Tiếp nhận và khám tại phòng khám; thu tiền mặt hoặc chuyển khoản VietQR (nội dung HD, tiền về thì hóa đơn tự chốt) |
 | 04 | Tư vấn chuyên gia online |
 | 05 | Mua mỹ phẩm online |
 | 06 | Hủy đơn mỹ phẩm |
-| 07 | Hoàn / trả hàng |
-| 08 | Chấm công nhân viên |
-| 09 | Tính lương hàng tháng |
+| 07 | Hoàn / trả hàng: hoàn nhiều lần, NVBH kiểm tra hàng có ảnh, quản lý kiểm tra thực tế (hàng lỗi / hoàn lần 2+), CSKH chuyển khoản hoàn |
+| 08 | Chấm công nhân viên: QR động + so khuôn mặt với ảnh gốc, giải trình vi phạm |
+| 09 | Tính lương hàng tháng và chi trả: bảng kê, chuyển lương theo lô qua ngân hàng, nhập mã giao dịch |
 | 10 | Xuất vật tư và nhập kho |
 | 11 | Quản lý quy tắc an toàn (chống chỉ định): quản lý soạn hoặc bác sĩ đề xuất, bác sĩ xem xét, quản lý chung duyệt; sửa / ngưng theo phiên bản |
 | 12 | Nhập hàng: đề xuất (tự động / NVBH / KTV / quản lý) → quản lý duyệt → đơn đặt hàng gửi email + PDF cho nhà cung cấp → NVBH nhận hàng, kiểm từng dòng → lệch / lỗi thì quản lý kiểm tra thực tế, giao bù |
-| 13 | Kiểm kho mỹ phẩm hàng tuần (NVBH đếm không thấy số hệ thống, lệch dù 1 sản phẩm thì quản lý đếm lại và chốt) và hủy lô hết hạn |
+| 13 | Kiểm kho mỹ phẩm hàng tuần (NVBH đếm không thấy số hệ thống, lệch dù 1 sản phẩm thì quản lý không tham gia đếm sẽ đếm lại và chốt; nhiều NVBH cùng đếm trên nháp chung) và hủy lô hết hạn |
+| 14 | Kiểm vật tư hàng tháng: KTV đếm lô vật tư, hệ thống tính hao hụt so với định mức, lệch thì quản lý đếm lại và chốt |
 
 ## Vai trò
 

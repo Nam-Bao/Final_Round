@@ -350,7 +350,7 @@ const getPayout = async (req, res) => {
 // Chụp lại bảng kê (số tiền + tài khoản lúc chi). Nhân viên chưa có tài khoản: phải xác nhận đã trả tiền mặt (cash_ack).
 const markPayrollPaid = async (req, res) => {
   const paid_ref = text(req.body.paid_ref);
-  if (paid_ref.length < 4 || paid_ref.length > 50) return res.status(400).json({ message: 'Nhập mã lệnh chuyển lương (4 - 50 ký tự)' });
+  if (paid_ref.length < 4 || paid_ref.length > 50) return res.status(400).json({ message: 'Nhập mã giao dịch ngân hàng của lệnh chuyển lương (4 - 50 ký tự)' });
   const paid_date = text(req.body.paid_date) || vnToday();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paid_date) || paid_date > vnToday()) return res.status(400).json({ message: 'Ngày chuyển lương không hợp lệ (không sau hôm nay)' });
   const payroll = await Payroll.findByPk(req.params.id);

@@ -1,0 +1,57 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "NV bán hàng" as S
+actor "Quản lý chung" as M
+boundary "Kiểm kho tuần" as UI
+control "service-commerce" as CM
+database "commerce_db" as DB
+S -> UI : Bắt đầu kiểm kho
+UI -> CM : GET mẫu phiếu + nháp tuần
+CM --> UI : Danh sách lô (không có số hệ thống)
+loop Từng lô
+  S -> UI : Nhập số đếm, lỗi, tình trạng
+  UI -> CM : PUT nháp dòng (khóa cho người đếm)
+  alt Lô đã do người khác đếm
+    CM --> UI : 409 Đã đếm bởi người khác
+  end
+end
+S -> UI : Gửi phiếu
+UI -> CM : POST /stock-counts
+alt Còn lô chưa đếm
+  CM --> UI : Không gửi được
+else
+  CM -> DB : So số đếm với số hệ thống
+  alt Khớp hết
+    CM -> DB : Phiếu hoàn tất
+  else Lệch
+    CM -> DB : Phiếu chờ quản lý
+    CM --> M : Thông báo + email
+    M -> UI : Đếm lại, nhập số chốt, nguyên nhân
+    UI -> CM : POST duyệt phiếu
+    CM -> DB : Điều chỉnh lô, tồn kho, ghi phiếu điều chỉnh
+  end
+end
+@enduml

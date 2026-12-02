@@ -1,0 +1,53 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Người dùng" as U
+boundary "Trang đăng nhập" as UI
+control "API Gateway" as GW
+control "service-identity" as ID
+database "identity_db" as DB
+U -> UI : Nhập email, mật khẩu, bấm Đăng nhập
+UI -> GW : POST /api/auth/login
+GW -> GW : Kiểm tra số lần sai trong 15 phút
+alt Sai quá 10 lần
+  GW --> UI : 429 Tạm thời bị chặn
+else Cho phép
+  GW -> ID : Chuyển tiếp yêu cầu
+  ID -> DB : Tìm tài khoản theo email
+  DB --> ID : Tài khoản (mật khẩu đã băm, trạng thái)
+  ID -> ID : So mật khẩu bằng bcrypt
+  alt Sai email/mật khẩu hoặc tài khoản bị khóa
+    ID --> UI : 401/403 Thông báo lỗi chung
+  else Hợp lệ
+    ID -> ID : Tạo JWT (mã người dùng, vai trò, hạn 8 giờ)
+    ID --> UI : Token và thông tin người dùng
+    alt Khách hàng đăng nhập web nội bộ
+      UI --> U : Từ chối truy cập
+    else Đúng ứng dụng
+      UI --> U : Chuyển tới trang theo vai trò
+    end
+  end
+end
+@enduml

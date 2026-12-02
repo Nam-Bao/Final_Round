@@ -1,0 +1,49 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Kỹ thuật viên" as T
+boundary "Không gian KTV" as UI
+control "service-booking" as BK
+control "service-commerce" as CM
+database "commerce_db" as DB
+T -> UI : Chọn khách
+UI -> BK : GET buổi dịch vụ, sàng lọc
+UI -> CM : GET định mức vật tư
+UI --> T : Dịch vụ, cảnh báo, vật tư gợi ý
+T -> UI : Tải ảnh sau buổi, ghi chú, số vật tư thực dùng
+T -> UI : Bấm Hoàn thành
+UI -> BK : POST hoàn thành buổi
+alt Vượt định mức chưa ghi lý do
+  BK --> UI : Yêu cầu nhập lý do
+else
+  BK -> CM : Xuất vật tư
+  CM -> DB : Trừ lô hạn gần nhất trước (FEFO)
+  opt Tồn dưới mức tối thiểu
+    CM -> DB : Tạo đề xuất nhập hàng
+  end
+  BK -> BK : Giảm số buổi còn lại của gói
+  BK --> UI : Buổi dịch vụ hoàn thành
+end
+@enduml

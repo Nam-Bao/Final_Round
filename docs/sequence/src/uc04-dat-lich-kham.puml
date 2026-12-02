@@ -1,0 +1,48 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Trang Đặt lịch" as UI
+control "service-booking" as BK
+database "booking_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+U -> UI : Chọn hồ sơ, hình thức, bác sĩ, ngày
+UI -> BK : GET khung giờ trống
+BK -> DB : Lịch hẹn của bác sĩ trong ngày
+BK --> UI : Khung giờ (giờ đã đặt bị khóa)
+U -> UI : Chọn giờ, ghi chú, (ảnh da), bấm Đặt lịch
+UI -> BK : POST /appointments
+BK -> DB : Kiểm tra giờ còn trống, hồ sơ đã khám xong chưa
+alt Giờ vừa bị người khác đặt
+  BK --> UI : Báo chọn giờ khác
+else Khách mới
+  BK -> DB : Tạo lịch chờ thanh toán (giữ chỗ 15 phút)
+  BK --> UI : Chuyển sang trang thanh toán cọc (UC05)
+else Khách cũ
+  BK -> DB : Tạo lịch đã xác nhận, phí khám 0 đ
+  BK -> MAIL : Email xác nhận lịch
+  BK --> UI : Đặt lịch thành công
+end
+@enduml

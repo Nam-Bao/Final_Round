@@ -1,0 +1,44 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Bác sĩ" as D
+boundary "Xác nhận soi da" as UI
+control "service-ai-analysis" as AI
+database "medical_db" as DB
+D -> UI : Chọn lượt chưa xác nhận
+UI -> AI : GET lượt soi
+AI -> DB : Đọc ảnh, khung AI, kết luận
+AI --> UI : Dữ liệu lượt soi
+D -> UI : Đánh dấu từng khung, khoanh thêm, kết luận 4 nhóm
+D -> UI : Bấm Lưu
+UI -> AI : POST xác nhận
+alt Thiếu kết luận nhóm
+  AI --> UI : Không lưu được
+else Đủ
+  AI -> AI : Tính lại mức độ Hayashi
+  AI -> DB : Lưu bản hiệu chỉnh (giữ kết quả gốc)
+  AI --> UI : Đã xác nhận
+end
+@enduml

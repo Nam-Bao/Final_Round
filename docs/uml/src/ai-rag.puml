@@ -1,0 +1,33 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneTitleFontStyle bold
+|Nạp kho kiến thức (định kỳ)|
+start
+:Đọc dịch vụ, gói, sản phẩm, bác sĩ,\nbài viết, chính sách, sổ tay nội bộ;
+:Chia đoạn, gắn nguồn (đường dẫn trang);
+if (Đoạn mới hoặc đã đổi (so mã băm)?) then (có)
+  :Tạo embedding 768 chiều\n(gemini-embedding-001);
+else (không)
+  :Giữ embedding cũ;
+endif
+:Lưu vào medical_db;
+|Trả lời câu hỏi|
+:Nhận câu hỏi (kèm vai trò / phiên chat);
+:Tạo embedding câu hỏi;
+:Tìm 6 đoạn gần nhất (cosine ≥ 0,45)\n+ cộng điểm khớp từ khóa không dấu;
+:Gửi Gemini: quy tắc trả lời + các đoạn đánh số [1]..[6];
+if (Cần dữ liệu riêng của khách?) then (có)
+  :Hỏi khách đồng ý (hiệu lực ≤ 60 phút);
+  :Gọi công cụ bằng token của khách;
+endif
+:Câu trả lời có trích nguồn [n];
+:Lọc nút trả lời nhanh trả lời được (≤ 3);
+stop
+@enduml

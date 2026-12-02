@@ -1,0 +1,41 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Khách hàng|
+|Hệ thống|
+|Hệ thống|
+start
+:Hiển thị mã VietQR, số tiền, nội dung;
+:Đếm ngược 15 phút giữ chỗ;
+|Khách hàng|
+:Quét mã, chuyển khoản;
+|Hệ thống|
+:Nhận webhook SePay;
+:Đọc mã trong nội dung, so số tiền;
+if (Lịch / đơn còn giữ chỗ?) then (không)
+  :Ghi giao dịch "chưa khớp" để hoàn;
+  stop
+endif
+switch (Số tiền chuyển?)
+case (thiếu)
+  :Chưa xác nhận, ghi khoản thiếu;
+  stop
+case (thừa)
+  :Xác nhận, ghi phần dư để hoàn;
+case (đủ)
+  :Xác nhận lịch / đơn;
+endswitch
+:Lưu giao dịch đã khớp, gửi email;
+|Khách hàng|
+:Thấy trạng thái "Đã thanh toán";
+stop
+@enduml

@@ -20,7 +20,7 @@
         <bpmn:flowNodeRef>done</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>e2</bpmn:flowNodeRef>
       </bpmn:lane>
-      <bpmn:lane id="Lane_N" name="Nhân viên bán hàng">
+      <bpmn:lane id="Lane_N" name="NVBH / KTV">
         <bpmn:flowNodeRef>s2</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>req</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>wait</bpmn:flowNodeRef>
@@ -41,14 +41,14 @@
       <bpmn:incoming>Flow_1</bpmn:incoming>
       <bpmn:outgoing>Flow_2</bpmn:outgoing>
     </bpmn:serviceTask>
-    <bpmn:startEvent id="s2" name="NVBH / KTV thấy hàng sắp hết">
+    <bpmn:startEvent id="s2" name="NVBH (mỹ phẩm) / KTV (vật tư) thấy hàng sắp hết">
       <bpmn:outgoing>Flow_3</bpmn:outgoing>
     </bpmn:startEvent>
     <bpmn:userTask id="req" name="Tạo đề xuất nhập">
       <bpmn:incoming>Flow_3</bpmn:incoming>
       <bpmn:outgoing>Flow_4</bpmn:outgoing>
     </bpmn:userTask>
-    <bpmn:userTask id="dec" name="Xem xét đề xuất (không tự duyệt đề xuất của mình)">
+    <bpmn:userTask id="dec" name="Xem xét đề xuất (tự duyệt đề xuất của mình phải ghi lý do)">
       <bpmn:incoming>Flow_2</bpmn:incoming>
       <bpmn:incoming>Flow_4</bpmn:incoming>
       <bpmn:outgoing>Flow_5</bpmn:outgoing>

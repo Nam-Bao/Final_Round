@@ -1,0 +1,52 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Bác sĩ" as D
+boundary "Phòng khám của bác sĩ" as UI
+control "service-booking" as BK
+control "service-ai-analysis" as AI
+actor "Gemini" as GM <<hệ thống ngoài>>
+database "booking_db" as DB
+D -> UI : Bấm Bắt đầu khám
+UI -> BK : PATCH trạng thái Đang khám
+alt Đang khám dở khách khác
+  BK --> UI : Từ chối
+else
+  BK --> UI : Hồ sơ, bệnh án cũ, soi da, sàng lọc
+end
+D -> UI : Nhập chẩn đoán, chọn sản phẩm / dịch vụ / gói
+UI -> BK : Kiểm tra quy tắc an toàn
+BK --> UI : Cảnh báo chống chỉ định (nếu có)
+opt Rà soát bằng AI
+  UI -> AI : POST rà soát đơn kê
+  AI -> GM : Chẩn đoán, tình trạng, thành phần
+  GM --> AI : Lưu ý
+  AI --> UI : Lưu ý của AI + sản phẩm thay thế theo quy tắc
+end
+D -> UI : Ghi lý do / bỏ sản phẩm, bấm Hoàn tất khám
+UI -> BK : POST hoàn tất khám
+BK -> DB : Lưu bệnh án, đơn kê, lý do vượt cảnh báo
+BK --> UI : Chuyển khách sang chờ thu tiền
+@enduml

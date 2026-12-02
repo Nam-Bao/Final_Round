@@ -1,0 +1,47 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+participant "Máy chấm công" as K
+actor "Nhân viên" as U
+boundary "Trang Chấm công" as UI
+control "service-booking" as BK
+control "service-ai-analysis" as AI
+database "booking_db" as DB
+K -> BK : Lấy mã QR mới (20 giây)
+U -> UI : Quét mã, chụp ảnh khuôn mặt
+UI -> BK : POST /attendance/check
+BK -> DB : Kiểm tra mã QR, ca đang mở
+alt Mã hết hạn / không có ca
+  BK --> UI : Báo lỗi
+else Hợp lệ
+  BK -> AI : So khuôn mặt với ảnh gốc
+  AI --> BK : Khoảng cách vector 128 chiều
+  BK -> DB : Ghi giờ vào ca, đúng giờ / muộn
+  opt Không khớp khuôn mặt
+    BK -> DB : Gắn cờ, báo quản lý
+  end
+  BK --> UI : Kết quả chấm công
+end
+@enduml

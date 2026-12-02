@@ -1,0 +1,50 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "NV bán hàng" as S
+actor "Quản lý chung" as M
+boundary "Nhận hàng" as UI
+control "service-commerce" as CM
+database "commerce_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+S -> UI : Nhập số giao, số đếm, lỗi, lô, NSX, HSD, ảnh
+UI -> CM : POST /goods-receipts
+alt HSD đã qua / thiếu ảnh hàng lỗi
+  CM --> UI : Không lưu được
+else
+  CM -> DB : Lập biên bản NH-ddmmyy-nnn
+  CM -> DB : Dòng khớp: nhập kho thành lô mới
+  alt Có chênh lệch
+    CM --> M : Thông báo + email
+    M -> UI : Kiểm tra thực tế, chọn số nhận / trả / giao bù
+    UI -> CM : POST quyết định
+    CM -> DB : Nhập kho phần được nhận
+    CM -> MAIL : Email nhà cung cấp
+  else Khớp hết
+    CM -> MAIL : Email xác nhận cho nhà cung cấp
+  end
+  CM -> DB : Đơn Hoàn tất / Nhận một phần
+end
+@enduml

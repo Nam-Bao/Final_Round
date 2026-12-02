@@ -1,0 +1,46 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "NV bán hàng" as S
+boundary "Quản lý đơn hàng" as UI
+control "service-commerce" as CM
+actor "GHN" as GHN <<hệ thống ngoài>>
+database "commerce_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+S -> UI : Chọn đơn chờ duyệt, duyệt, đóng gói
+S -> UI : Bấm Tạo đơn - Gửi GHN
+UI -> CM : POST /orders/:id/ghn
+CM -> GHN : Tạo vận đơn
+GHN --> CM : Mã vận đơn
+CM -> DB : Lưu mã vận đơn, trạng thái đang giao
+CM --> UI : Thành công
+GHN -> CM : Webhook lấy hàng / giao thành công
+CM -> DB : Cập nhật trạng thái
+CM -> MAIL : Email cho khách
+alt GHN hủy / hoàn hàng
+  GHN -> CM : Webhook hủy / hoàn
+  CM -> DB : Hủy đơn, chờ nhân viên chọn nguyên nhân
+end
+@enduml

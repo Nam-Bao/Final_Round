@@ -1,0 +1,45 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Quản lý chung" as M
+actor "Nhân viên" as U
+boundary "Lịch làm việc" as UI
+control "service-booking" as BK
+database "booking_db" as DB
+M -> UI : Chọn nhân viên, ngày, ca
+UI -> BK : POST /shifts
+BK -> DB : Tạo ca (bỏ qua ca đã có)
+U -> UI : Xin nghỉ ca, ghi lý do
+UI -> BK : POST /shifts/request-off
+BK -> DB : Lưu đơn chờ duyệt
+BK --> M : Thông báo
+M -> UI : Duyệt / từ chối
+UI -> BK : PUT /shifts/requests/:id
+alt Duyệt
+  BK -> DB : Hủy ca, lịch hẹn trong ca -> Cần dời lịch
+else Từ chối
+  BK -> DB : Giữ ca
+end
+@enduml
