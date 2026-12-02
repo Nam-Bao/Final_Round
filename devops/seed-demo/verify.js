@@ -71,6 +71,45 @@ const show = (label, ok, detail) => { if (!ok) fails += 1; console.log(`${ok ? '
   const ord = await get('/commerce/orders', CU);
   show('Khách: đơn hàng', ord.status === 200, `HTTP ${ord.status}, ${(ord.body?.data || []).length} đơn`);
 
+  // ----- Dữ liệu bổ sung (bo-sung.js)
+  const counts = plan.commerce.StockCounts || [];
+  const salesId = counts.find((c) => c.kind === 'PRODUCT')?.counted_by;
+  const SA = salesId && tok(salesId, 'SALES');
+  const po = await get('/commerce/purchasing/orders', MG);
+  const pos = po.body?.data || [];
+  show('Nhập hàng: đơn đặt hàng', po.status === 200 && pos.some((p) => p.status === 'SENT') && pos.some((p) => p.status === 'PARTIAL'), `chờ hàng ${pos.filter((p) => p.status === 'SENT').length}, chờ giao bù ${pos.filter((p) => p.status === 'PARTIAL').length}, nhà cung cấp ${new Set(pos.map((p) => p.supplier?.name)).size}`);
+  const rc = await get('/commerce/purchasing/receipts', MG);
+  show('Nhập hàng: biên bản lệch chờ quản lý', rc.status === 200 && (rc.body?.data || []).some((r) => r.status === 'PENDING_REVIEW'), `${(rc.body?.data || []).filter((r) => r.status === 'PENDING_REVIEW').length} biên bản`);
+  const sc = await get('/commerce/purchasing/stock-counts?kind=PRODUCT', MG);
+  const pendingCount = (sc.body?.data || []).find((r) => r.status === 'PENDING_REVIEW');
+  show('Kiểm kho: phiếu tuần lệch chờ chốt', !!pendingCount, pendingCount ? `${pendingCount.code}, ${pendingCount.diff_count} dòng lệch, người đếm ${(pendingCount.counter_names || []).join(', ')}` : 'không có');
+  if (SA) {
+    const dr = await get('/commerce/purchasing/stock-counts/draft?kind=PRODUCT', SA);
+    const d = dr.body?.data || {};
+    show('Kiểm kho: nháp tuần này đang đếm dở', dr.status === 200 && Object.keys(d.lines || {}).length > 0, `${Object.keys(d.lines || {}).length} lô đã đếm, ${(d.counters || []).map((c) => `${c.name} (${c.lots})`).join(', ')}`);
+  }
+  const mc = await get('/commerce/purchasing/stock-counts?kind=MATERIAL', MG);
+  const mrow = (mc.body?.data || []).find((r) => r.status === 'PENDING_REVIEW');
+  show('Kiểm vật tư: phiếu lệch có hao hụt', !!mrow && (mrow.usage || []).length > 0, mrow ? `${mrow.code}, ${mrow.diff_count} dòng lệch, ${(mrow.usage || []).filter((u) => u.used).length} vật tư có xuất theo buổi` : 'không có');
+  const ret = await get('/commerce/returns/admin', SA || MG);
+  const rs = ret.body?.data || [];
+  const byStatus = (s) => rs.filter((r) => r.status === s).length;
+  show('Trả hàng: đủ các bước chờ', ret.status === 200 && byStatus('RECEIVED') && byStatus('REVIEW') && byStatus('REFUND_PENDING'), `chờ kiểm hàng ${byStatus('RECEIVED')}, chờ quản lý ${byStatus('REVIEW')}, chờ CSKH chuyển tiền ${byStatus('REFUND_PENDING')}`);
+  const df = await get('/commerce/returns/admin/defects', MG);
+  show('Trả hàng: hàng lỗi chờ xử lý', df.status === 200 && (df.body?.data || []).length > 0, `${(df.body?.data || []).length} yêu cầu`);
+  const mr = await get('/booking/bank-transactions/manual-receipts', MG);
+  show('Thu chuyển khoản xác nhận tay chờ đối chiếu', mr.status === 200 && (mr.body?.data || []).length > 0, `${(mr.body?.data || []).length} khoản`);
+  const rules = await get('/booking/safety-rules?status=PROPOSED,IN_REVIEW', MG);
+  const rl = rules.body?.data || [];
+  show('Quy tắc an toàn chờ xử lý', rules.status === 200 && rl.some((r) => r.status === 'PROPOSED') && rl.some((r) => r.status === 'IN_REVIEW'), `đề xuất của bác sĩ ${rl.filter((r) => r.status === 'PROPOSED').length}, chờ bác sĩ xem xét ${rl.filter((r) => r.status === 'IN_REVIEW').length}`);
+  const tasks = await get('/commerce/tasks/mine', MG);
+  show('Chuông quản lý (kho, trả hàng)', tasks.status === 200, (tasks.body?.data || []).filter((t) => t.count).map((t) => `${t.label}: ${t.count}`).join('; ').slice(0, 300));
+  const waiting = plan.booking.Appointments.filter((a) => a.appointment_date === today && a.status === 'WAITING' && a.doctor_id);
+  for (const docId of [...new Set(waiting.map((a) => a.doctor_id))].slice(0, 3)) {
+    const q2 = await get('/booking/appointments/my-today', tok(docId, 'DOCTOR'));
+    show('Bác sĩ có khách chờ khám hôm nay', q2.status === 200, `${(q2.body?.data || []).length} khách trong ngày`);
+  }
+
   const reviews = await get('/booking/reviews', '');
   show('Đánh giá bác sĩ công khai', reviews.status === 200 && (reviews.body?.data || []).length > 0, `${(reviews.body?.data || []).length} đánh giá`);
   const news = await get('/media/news?limit=20', '');

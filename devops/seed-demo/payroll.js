@@ -34,7 +34,11 @@ const nextMonth = (m) => { const [y, mm] = m.split('-').map(Number); return mm =
     generated.push(payroll.id);
     const isLast = nextMonth(month) === current;
     await call('POST', `/payroll/${payroll.id}/lock`);
-    if (!isLast) await call('POST', `/payroll/${payroll.id}/paid`, { paid_ref: `LUONG${month.replace('-', '')}` });
+    // Chi trả ngày 5 tháng sau theo bảng kê (nhân viên thiếu tài khoản coi như đã trả tiền mặt)
+    if (!isLast) {
+      const paid = await call('POST', `/payroll/${payroll.id}/paid`, { paid_ref: `LUONG${month.replace('-', '')}`, paid_date: `${nextMonth(month)}-05`, cash_ack: true });
+      if (paid.status && paid.status !== 200) result.push(`${month}: chưa ghi được chi trả (${paid.message})`);
+    }
     // Mốc thời gian: tạo ngày 2, duyệt ngày 3, chi trả ngày 5 của tháng sau; tháng gần nhất đã duyệt, chờ chi trả
     const n = nextMonth(month);
     const at = (day, hh) => new Date(`${n}-${day}T${hh}:00+07:00`);

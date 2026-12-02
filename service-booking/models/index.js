@@ -590,6 +590,10 @@ const Payroll = sequelize.define('Payroll', {
     paid_at: { type: DataTypes.DATE },        // đã chi trả lương tháng này
     paid_by: { type: DataTypes.UUID },
     paid_ref: { type: DataTypes.STRING(50) }, // mã lệnh chuyển lương
+    paid_date: { type: DataTypes.DATEONLY },  // ngày chuyển lương thực tế
+    paid_total: { type: DataTypes.BIGINT },   // tổng tiền đã chi
+    // Bảng kê chi trả chụp lại lúc xác nhận: [{ employee_id, employee_code, name, role, amount, bank_name, bank_account_no, bank_account_name, method }]
+    payout: { type: DataTypes.JSONB },
 });
 
 // Dòng lương của 1 nhân viên (số liệu chụp lại lúc tạo bảng lương)

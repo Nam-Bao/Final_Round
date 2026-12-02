@@ -156,6 +156,7 @@ const ROSTER = { // thứ: 0 = CN ... 6 = T7
   K1: { MORNING: [1, 2, 3, 4, 5, 6], AFTERNOON: [1, 2, 3, 4, 5, 6] },
   K2: { MORNING: [0, 2, 4, 6], AFTERNOON: [0, 2, 4, 6] },
   S1: { MORNING: [1, 2, 3, 4, 5, 6], AFTERNOON: [1, 2, 3, 4, 5, 6] },
+  S2: { MORNING: [1, 2, 3, 4, 5, 6], AFTERNOON: [0, 2, 4, 6] },
 };
 const oldShiftKey = new Set(existingShifts.map((s) => `${s.employee_id}|${s.date}`));
 const shiftsByDate = {};
@@ -786,6 +787,9 @@ if (lowMats.length) purchase(lowMats.map(([k, m]) => [k, Math.ceil((m.min_stock 
 // ===================== Đối soát: giao dịch cần xử lý tay =====================
 bank({ amount: 200000, content: 'CHUYEN TIEN COC KHAM DA', code_type: 'NONE', code: null, matched_id: null, status: 'UNMATCHED', reason: 'Nội dung chuyển khoản không có mã đơn' }, L.at(L.addDays(TODAY, -1), '19:42'));
 bank({ amount: 150000, content: 'NGUYEN VAN HAI chuyen tien O2O 9f2c1a', code_type: 'APPOINTMENT', code: '9f2c1a', matched_id: null, status: 'UNMATCHED', reason: 'Không còn lịch chờ thanh toán (giữ chỗ đã hết hạn)' }, L.at(L.addDays(TODAY, -3), '21:05'));
+
+// ===================== Dữ liệu bổ sung: nhập hàng, kiểm kho, trả hàng, xác nhận tay, quy tắc an toàn =====================
+require('./bo-sung')({ L, D, P, q, add, stamp, iso, past, NOW, TODAY, START, TARGET, S, PROD, MAT, customers, exam, onlineOrder, refundPaid, accountOf });
 
 // ===================== Kiểm tra trước khi ghi =====================
 const problems = [];

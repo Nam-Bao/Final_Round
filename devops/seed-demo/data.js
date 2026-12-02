@@ -60,6 +60,8 @@ const NEW_STAFF = [
     position: 'Bác sĩ Da liễu', education_level: 'Chuyên khoa I Da liễu',
   },
   { key: 'K2', email: 'ktv2', role: 'TECHNICIAN', name: 'Lê Thị Thanh Trúc', gender: 'FEMALE', dob: '1997-09-03', phone: '0937215486', position: 'Kỹ thuật viên chăm sóc da', education_level: 'Trung cấp Y sĩ' },
+  // NVBH thứ hai: demo nhiều người cùng đếm kiểm kho
+  { key: 'S2', email: 'banhang2', role: 'SALES', name: 'Phan Thị Diễm My', gender: 'FEMALE', dob: '1999-02-17', phone: '0938406172', position: 'Nhân viên bán hàng', education_level: 'Cao đẳng Quản trị kinh doanh' },
   {
     key: 'E2', email: 'chuyengia2', role: 'EXPERT', name: 'Nguyễn Hoàng Thảo Vy', gender: 'FEMALE', dob: '1990-11-21', phone: '0912678430',
     doctor: {

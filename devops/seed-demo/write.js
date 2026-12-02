@@ -14,8 +14,10 @@ const ORDER = {
   identity: ['Users', 'Profiles', 'PatientProfiles', 'DoctorProfiles', 'EmployeeRecords', 'MedicalRecords'],
   booking: ['SpaServices', 'TreatmentPackages', 'AttendanceKiosks', 'WorkShifts', 'ShiftRequests', 'AttendanceExplanations', 'AttendanceRecords', 'AttendanceCheckoutRequests',
     'SalaryRates', 'PatientSafeties', 'ExpertShifts', 'Appointments', 'Invoices', 'Transactions', 'AppointmentCancellations', 'AppointmentReviews', 'CustomerPackages',
-    'TreatmentSessions', 'ServiceSessions', 'ServiceReviews', 'Consultations', 'ExpertPayouts', 'BankTransactions', 'RefundClaims', 'FollowUpLogs'],
-  commerce: ['Promotions', 'Products', 'ProductDetails', 'MaterialSpecs', 'MaterialNorms', 'InventoryRequests', 'MaterialLots', 'UserAddresses', 'Orders', 'OrderDetails', 'PromotionUsages', 'Reviews', 'OrderReturns'],
+    'TreatmentSessions', 'ServiceSessions', 'ServiceReviews', 'Consultations', 'ExpertPayouts', 'BankTransactions', 'RefundClaims', 'FollowUpLogs',
+    'SafetyRules', 'SafetyRuleReviews', 'SafetyRuleEvents'],
+  commerce: ['Promotions', 'Products', 'ProductDetails', 'MaterialSpecs', 'MaterialNorms', 'InventoryRequests', 'MaterialLots', 'UserAddresses', 'Orders', 'OrderDetails', 'PromotionUsages', 'Reviews', 'OrderReturns',
+    'Suppliers', 'PurchaseOrders', 'GoodsReceipts', 'StockCounts', 'StockCountDrafts'],
   media: ['Articles', 'ArticleSubmissions'],
 };
 

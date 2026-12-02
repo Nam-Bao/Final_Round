@@ -132,7 +132,8 @@ const computePayroll = async (month, employees) => {
       employee_id: employeeId, employee_name: emp.name, role: emp.role,
       scheduled_shifts: list.length,
       worked_shifts: details.filter((d) => d.worked).length,
-      absent_shifts: details.filter((d) => !d.worked).length,
+      // Vắng: chỉ tính ca đã kết thúc mà không đi làm (bảng tạm tính giữa tháng không đếm ca chưa diễn ra)
+      absent_shifts: details.filter((d, i) => !d.worked && new Date(list[i].end) <= new Date()).length,
       shift_pay: details.reduce((s, d) => s + d.paid, 0),
       normal_violations: summary.normal_count,
       serious_violations: summary.serious_count,
@@ -161,6 +162,24 @@ const loadPayroll = async (month) => {
   return { ...payroll.toJSON(), items, adjustments };
 };
 
+// Tổng hợp 1 bảng lương: tổng các khoản, theo vai trò
+const summarize = (items) => {
+  const sum = (k) => items.reduce((s, i) => s + Number(i[k] || 0), 0);
+  const roles = {};
+  for (const i of items) {
+    const r = (roles[i.role] ||= { role: i.role, employees: 0, total: 0, worked_shifts: 0 });
+    r.employees += 1; r.total += Number(i.total || 0); r.worked_shifts += Number(i.worked_shifts || 0);
+  }
+  return {
+    employees: items.length, total: sum('total'), shift_pay: sum('shift_pay'), attendance_bonus: sum('attendance_bonus'),
+    adjustments_plus: sum('adjustments_plus'), adjustments_minus: sum('adjustments_minus'),
+    worked_shifts: sum('worked_shifts'), scheduled_shifts: sum('scheduled_shifts'), absent_shifts: sum('absent_shifts'),
+    normal_violations: sum('normal_violations'), serious_violations: sum('serious_violations'),
+    by_role: Object.values(roles),
+  };
+};
+const prevMonthOf = (month) => { const [y, m] = month.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+
 // [MANAGER] GET /payroll?month=YYYY-MM — bảng lương (nếu đã tạo) + kiểm tra điều kiện chốt công
 const getPayroll = async (req, res) => {
   const month = parseMonth(req.query.month);
@@ -171,8 +190,11 @@ const getPayroll = async (req, res) => {
   const preview = payroll ? null : previewItems.map((item) => ({ ...item, adjustments_plus: 0, adjustments_minus: 0, total: round1000(item.shift_pay + item.attendance_bonus) }))
     .sort((a, b) => a.role.localeCompare(b.role) || a.employee_name.localeCompare(b.employee_name, 'vi'));
   const discipline = await DisciplinaryAction.findAll({ where: { month }, order: [['createdAt', 'DESC']] });
+  // So với tháng trước (bảng lương đã tạo của tháng trước, nếu có)
+  const prev = await loadPayroll(prevMonthOf(month));
+  const previous = prev ? { month: prev.month, status: prev.status, paid_at: prev.paid_at, ...summarize(prev.items.map((i) => i.toJSON())) } : null;
   res.json({
-    data: payroll, preview, month, problems, discipline, start_date: startDate,
+    data: payroll, preview, month, problems, discipline, start_date: startDate, previous,
     categories: ADJUSTMENT_CATEGORIES, discipline_actions: DISCIPLINE_ACTIONS,
     bonus_rule: { amount: RULES.ATTENDANCE_BONUS, max_violations: RULES.MAX_VIOLATIONS_FOR_BONUS },
   });
@@ -291,16 +313,63 @@ const unlockPayroll = async (req, res) => {
 };
 
 // [MANAGER] POST /payroll/discipline { employee_id, month, action, reason, decided_at, delay_months }
-// [MANAGER] POST /payroll/:id/paid { paid_ref } — ghi nhận đã chi trả lương (sau khi khóa, chỉ 1 lần)
+// Bảng kê chuyển lương: số tiền từng người + tài khoản nhận lương trong hồ sơ nhân sự (service-identity)
+const buildPayout = async (req, payroll) => {
+  const items = await PayrollItem.findAll({ where: { payroll_id: payroll.id }, order: [['role', 'ASC'], ['employee_name', 'ASC']], raw: true });
+  const base = (process.env.IDENTITY_SERVICE_URL || process.env.IDENTITY_URL || 'http://localhost:4001').replace(/\/+$/, '');
+  const ids = items.map((i) => i.employee_id).join(',');
+  const r = await fetch(`${base}/hr/bank-accounts?ids=${ids}`, { headers: { Authorization: req.header('Authorization') }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (!r || !r.ok) throw httpError(502, 'Không lấy được tài khoản ngân hàng từ hồ sơ nhân sự');
+  const bankOf = Object.fromEntries(((await r.json()).data || []).map((b) => [b.user_id, b]));
+  return items.map((i) => {
+    const b = bankOf[i.employee_id] || {};
+    const hasBank = Boolean(b.bank_name && b.bank_account_no);
+    return {
+      employee_id: i.employee_id, employee_code: b.employee_code || null, name: i.employee_name, role: i.role, amount: Number(i.total),
+      bank_name: b.bank_name || null, bank_account_no: b.bank_account_no || null, bank_account_name: b.bank_account_name || null,
+      method: Number(i.total) <= 0 ? 'NONE' : hasBank ? 'BANK' : 'MISSING',
+    };
+  });
+};
+
+// [MANAGER] GET /payroll/:id/payout — bảng kê chuyển lương (đã chi trả thì trả bảng kê đã chụp lại lúc xác nhận)
+const getPayout = async (req, res) => {
+  const payroll = await Payroll.findByPk(req.params.id);
+  if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
+  const lines = payroll.paid_at && payroll.payout ? payroll.payout : await buildPayout(req, payroll);
+  res.json({
+    data: {
+      month: payroll.month, status: payroll.status, paid_at: payroll.paid_at, paid_date: payroll.paid_date, paid_ref: payroll.paid_ref, paid_by: payroll.paid_by,
+      total: lines.reduce((s, l) => s + l.amount, 0), bank_total: lines.filter((l) => l.method === 'BANK').reduce((s, l) => s + l.amount, 0),
+      missing: lines.filter((l) => l.method === 'MISSING').length, lines,
+    },
+  });
+};
+
+// [MANAGER] POST /payroll/:id/paid { paid_ref, paid_date, cash_ack } — ghi nhận đã chi trả lương (sau khi khóa, chỉ 1 lần).
+// Chụp lại bảng kê (số tiền + tài khoản lúc chi). Nhân viên chưa có tài khoản: phải xác nhận đã trả tiền mặt (cash_ack).
 const markPayrollPaid = async (req, res) => {
   const paid_ref = text(req.body.paid_ref);
   if (paid_ref.length < 4 || paid_ref.length > 50) return res.status(400).json({ message: 'Nhập mã lệnh chuyển lương (4 - 50 ký tự)' });
+  const paid_date = text(req.body.paid_date) || vnToday();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paid_date) || paid_date > vnToday()) return res.status(400).json({ message: 'Ngày chuyển lương không hợp lệ (không sau hôm nay)' });
   const payroll = await Payroll.findByPk(req.params.id);
   if (!payroll) return res.status(404).json({ message: 'Không tìm thấy bảng lương' });
   if (payroll.status !== 'LOCKED') return res.status(400).json({ message: 'Phải duyệt và khóa bảng lương trước khi chi trả' });
   if (payroll.paid_at) return res.status(409).json({ message: 'Bảng lương này đã chi trả' });
-  await payroll.update({ paid_at: new Date(), paid_by: req.user.id, paid_ref, history: [...payroll.history, { action: 'PAID', by: req.user.id, at: new Date(), reason: paid_ref }] });
-  res.json({ message: 'Đã ghi nhận chi trả lương' });
+  if (paid_date < lastDayOf(payroll.month)) return res.status(400).json({ message: 'Ngày chuyển lương phải từ cuối tháng lương trở đi' });
+  const lines = await buildPayout(req, payroll);
+  const missing = lines.filter((l) => l.method === 'MISSING');
+  if (missing.length && req.body.cash_ack !== true) {
+    return res.status(400).json({ message: `${missing.length} nhân viên chưa có tài khoản ngân hàng (${missing.map((l) => l.name).join(', ')}): bổ sung trong Hồ sơ nhân sự, hoặc xác nhận đã trả tiền mặt` });
+  }
+  const payout = lines.map((l) => (l.method === 'MISSING' ? { ...l, method: 'CASH' } : l));
+  const total = payout.reduce((s, l) => s + l.amount, 0);
+  await payroll.update({
+    paid_at: new Date(), paid_by: req.user.id, paid_ref, paid_date, paid_total: total, payout,
+    history: [...payroll.history, { action: 'PAID', by: req.user.id, at: new Date(), reason: `${paid_ref} • ${total.toLocaleString('vi-VN')}đ • ngày ${paid_date}` }],
+  });
+  res.json({ message: `Đã ghi nhận chi trả ${total.toLocaleString('vi-VN')}đ cho ${payout.filter((l) => l.amount > 0).length} nhân viên` });
 };
 
 const createDiscipline = async (req, res) => {
@@ -322,22 +391,26 @@ const createDiscipline = async (req, res) => {
   res.status(201).json({ message: `Đã ghi nhận quyết định ${DISCIPLINE_ACTIONS[action].toLowerCase()}`, data: row });
 };
 
-// [STAFF] GET /payroll/me?month= — phiếu lương của mình (chỉ bảng lương đã khóa)
+// [STAFF] GET /payroll/me?month=YYYY-MM — phiếu lương của mình (chỉ bảng lương đã khóa).
+// Kèm history: thực nhận từng tháng đã duyệt (để lọc theo năm). Tháng chưa duyệt → data null.
 const myPayslip = async (req, res) => {
-  const locked = await Payroll.findAll({ where: { status: 'LOCKED' }, attributes: ['id', 'month', 'paid_at'], order: [['month', 'DESC']], raw: true });
-  const mineMonths = (await PayrollItem.findAll({ where: { employee_id: req.user.id, payroll_id: locked.map((p) => p.id) }, attributes: ['payroll_id'], raw: true })).map((i) => i.payroll_id);
-  const months = locked.filter((p) => mineMonths.includes(p.id)).map((p) => p.month);
-  const month = req.query.month && months.includes(req.query.month) ? req.query.month : months[0];
-  if (!month) return res.json({ data: null, months });
+  const locked = await Payroll.findAll({ where: { status: 'LOCKED' }, attributes: ['id', 'month', 'paid_at', 'paid_date'], order: [['month', 'DESC']], raw: true });
+  const mine = await PayrollItem.findAll({ where: { employee_id: req.user.id, payroll_id: locked.map((p) => p.id) }, attributes: ['payroll_id', 'total'], raw: true });
+  const totalOf = Object.fromEntries(mine.map((i) => [i.payroll_id, Number(i.total)]));
+  const history = locked.filter((p) => p.id in totalOf).map((p) => ({ month: p.month, total: totalOf[p.id], paid_at: p.paid_at, paid_date: p.paid_date }));
+  const months = history.map((h) => h.month);
+  const asked = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
+  const month = asked || months[0];
+  if (!month || !months.includes(month)) return res.json({ data: null, month: month || null, months, history });
   const payroll = locked.find((p) => p.month === month);
   const [item, adjustments, discipline] = await Promise.all([
     PayrollItem.findOne({ where: { payroll_id: payroll.id, employee_id: req.user.id } }),
     PayrollAdjustment.findAll({ where: { payroll_id: payroll.id, employee_id: req.user.id }, attributes: ['type', 'category', 'amount', 'reason', 'createdAt'] }),
     DisciplinaryAction.findAll({ where: { employee_id: req.user.id, month }, attributes: ['action', 'reason', 'decided_at', 'delay_months'] }),
   ]);
-  res.json({ data: { month, item, adjustments, discipline, paid_at: payroll.paid_at }, months, categories: ADJUSTMENT_CATEGORIES, discipline_actions: DISCIPLINE_ACTIONS });
+  res.json({ data: { month, item, adjustments, discipline, paid_at: payroll.paid_at, paid_date: payroll.paid_date }, month, months, history, categories: ADJUSTMENT_CATEGORIES, discipline_actions: DISCIPLINE_ACTIONS });
 };
 
 module.exports = {
-  listRates, createRate, getPayroll, generatePayroll, addAdjustment, removeAdjustment, lockPayroll, markPayrollPaid, unlockPayroll, createDiscipline, myPayslip,
+  listRates, createRate, getPayroll, getPayout, generatePayroll, addAdjustment, removeAdjustment, lockPayroll, markPayrollPaid, unlockPayroll, createDiscipline, myPayslip,
 };

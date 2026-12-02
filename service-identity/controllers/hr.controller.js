@@ -252,5 +252,15 @@ exports.deleteRecord = async (req, res) => {
     res.status(200).json({ message: `Đã xóa hồ sơ ${existing.employee_code}. Tài khoản đăng nhập vẫn giữ nguyên` });
   } catch (error) { fail(res, error); }
 };
+// GET /hr/bank-accounts?ids=a,b — tài khoản nhận lương của nhân viên (bảng kê chi trả lương)
+exports.bankAccounts = async (req, res) => {
+  try {
+    const ids = String(req.query.ids || '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 300);
+    if (!ids.length) return res.status(200).json({ data: [] });
+    const rows = await EmployeeRecord.findAll({ where: { user_id: ids }, attributes: ['user_id', 'employee_code', 'bank_name', 'bank_account_no', 'bank_account_name'], raw: true });
+    res.status(200).json({ data: rows });
+  } catch (error) { fail(res, error); }
+};
+
 exports.parseBody = parseBody;
 exports.nextEmployeeCode = nextEmployeeCode;

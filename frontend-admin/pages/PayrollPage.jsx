@@ -12,6 +12,7 @@ import dayjs from 'dayjs';
 import {
   PAYROLL_API, authConfig, errorText, money, fmtTime, SHIFT_LABEL, ROLE_LABEL, RECORD_STATUS, CHECKOUT_STATUS,
 } from '../components/attendance/attendanceApi';
+import { PayrollSummary, PayoutModal } from '../components/attendance/PayrollSummary';
 
 const MANAGER_ROLES = ['ADMIN', 'GEN_MANAGER'];
 const DISCIPLINE_SUGGEST = { REPRIMAND: 'Khiển trách', SALARY_RAISE_DELAY: 'Kéo dài thời hạn nâng lương' };
@@ -51,7 +52,6 @@ export default function PayrollPage() {
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [unlockReason, setUnlockReason] = useState('');
   const [paidOpen, setPaidOpen] = useState(false);
-  const [paidRef, setPaidRef] = useState('');
   const [openGroup, setOpenGroup] = useState(null);
   const navigate = useNavigate();
   const [adjForm] = Form.useForm();
@@ -186,7 +186,7 @@ export default function PayrollPage() {
           { title: 'Chốt công', description: step > 0 ? 'Đã chốt' : blocking.length ? `${blocking.length} việc cần xử lý` : grouped.UPCOMING.length ? 'Chờ hết tháng' : 'Sẵn sàng' },
           { title: 'Bảng lương nháp', description: payroll ? 'Nhập khoản khác' : 'Chưa tạo' },
           { title: 'Duyệt & khóa', description: locked ? `Đã khóa ${dayjs(payroll.locked_at).format('DD/MM')}` : 'Nhân viên xem phiếu lương' },
-          { title: 'Chi trả', description: payroll?.paid_at ? `Đã trả ${dayjs(payroll.paid_at).format('DD/MM')}` : 'Chuyển lương cho nhân viên' },
+          { title: 'Chi trả', description: payroll?.paid_at ? `Đã trả ${money(payroll.paid_total ?? total)} ngày ${dayjs(payroll.paid_date || payroll.paid_at).format('DD/MM')}` : 'Chuyển lương theo bảng kê' },
         ]} />
       </div>
 
@@ -245,6 +245,19 @@ export default function PayrollPage() {
         )
       )}
 
+      {/* Tổng hợp chi lương: tổng phải trả, cơ cấu, theo vai trò, so với tháng trước */}
+      <PayrollSummary items={items} previous={state?.previous} month={month} isPreview={isPreview} />
+
+      {/* Lịch sử bảng lương: tạo, duyệt, mở khóa, chi trả */}
+      {payroll?.history?.length > 0 && (
+        <details open className="text-sm text-gray-600 bg-white border rounded-xl px-4 py-2">
+          <summary className="cursor-pointer font-semibold text-slate-700">Lịch sử bảng lương ({payroll.history.length})</summary>
+          <Timeline className="mt-3" items={[...payroll.history].reverse().map((h) => ({
+            color: h.action === 'LOCK' ? 'green' : h.action === 'UNLOCK' ? 'red' : 'blue',
+            children: <span>{{ GENERATE: 'Tạo bảng lương', REGENERATE: 'Tạo lại', LOCK: 'Duyệt & khóa', UNLOCK: 'Mở khóa', PAID: 'Chi trả lương' }[h.action]} · {dayjs(h.at).format('HH:mm DD/MM/YYYY')}{h.reason ? ` · Lý do: ${h.reason}` : ''}</span>,
+          }))} />
+        </details>
+      )}
       {/* Bảng lương: chính thức (nháp / đã khóa) hoặc tạm tính */}
       {items.length > 0 && (
         <div className="bg-white border rounded-xl">
@@ -259,8 +272,8 @@ export default function PayrollPage() {
             <Space wrap>
               <Button icon={<DownloadOutlined />} onClick={exportSummary}>Xuất bảng lương</Button>
               <Button icon={<DownloadOutlined />} onClick={exportDetail}>Chi tiết từng ca</Button>
-              {payroll?.paid_at && <Tag color="green">Đã chi trả: {payroll.paid_ref}</Tag>}
-              {locked && !payroll.paid_at && <Button type="primary" icon={<DollarOutlined />} onClick={() => { setPaidRef(''); setPaidOpen(true); }}>Đã chi trả lương</Button>}
+              {payroll?.paid_at && <Button icon={<DollarOutlined />} onClick={() => setPaidOpen(true)}>Bảng kê chi trả <Tag color="green" className="!ml-2 !mr-0">Đã chi: {payroll.paid_ref}</Tag></Button>}
+              {locked && !payroll.paid_at && <Button type="primary" icon={<DollarOutlined />} onClick={() => setPaidOpen(true)}>Chi trả lương</Button>}
               {payroll && (locked ? (
                 !payroll.paid_at && <Button icon={<UnlockOutlined />} onClick={() => { setUnlockReason(''); setUnlockOpen(true); }}>Mở khóa</Button>
               ) : (
@@ -278,15 +291,6 @@ export default function PayrollPage() {
       )}
       {!items.length && !loading && !systemProblem && <p className="text-gray-500">Tháng này chưa có ca làm nào từ ngày bắt đầu chấm công.</p>}
       {state?.start_date && <p className="text-xs text-gray-400 !mb-0">Chỉ tính các ca từ ngày bắt đầu chấm công {dayjs(state.start_date).format('DD/MM/YYYY')}.</p>}
-      {payroll?.history?.length > 0 && (
-        <details className="text-sm text-gray-600">
-          <summary className="cursor-pointer">Lịch sử bảng lương ({payroll.history.length})</summary>
-          <Timeline className="mt-3" items={[...payroll.history].reverse().map((h) => ({
-            color: h.action === 'LOCK' ? 'green' : h.action === 'UNLOCK' ? 'red' : 'blue',
-            children: <span>{{ GENERATE: 'Tạo bảng lương', REGENERATE: 'Tạo lại', LOCK: 'Duyệt & khóa', UNLOCK: 'Mở khóa', PAID: 'Chi trả lương' }[h.action]} · {dayjs(h.at).format('HH:mm DD/MM/YYYY')}{h.reason ? ` · Lý do: ${h.reason}` : ''}</span>,
-          }))} />
-        </details>
-      )}
 
       {/* Chi tiết 1 nhân viên */}
       <Drawer open={!!detail} onClose={() => setDetail(null)} size={Math.min(720, window.innerWidth)} title={detail ? `${detail.employee_name} · tháng ${month.format('MM/YYYY')}` : ''} destroyOnHidden>
@@ -379,11 +383,7 @@ export default function PayrollPage() {
         )}
       </Modal>
 
-      <Modal open={paidOpen} title="Ghi nhận đã chi trả lương" onCancel={() => setPaidOpen(false)} okText="Xác nhận"
-        onOk={async () => { if (await act('paid', () => axios.post(`${PAYROLL_API}/${payroll.id}/paid`, { paid_ref: paidRef }, authConfig()))) setPaidOpen(false); }}>
-        <p className="mb-2">Chuyển lương cho nhân viên rồi nhập mã lệnh chuyển. Sau bước này không mở khóa bảng lương được nữa.</p>
-        <Input maxLength={50} placeholder="Mã lệnh chuyển lương" value={paidRef} onChange={(e) => setPaidRef(e.target.value)} />
-      </Modal>
+      <PayoutModal open={paidOpen} payroll={payroll} month={month} onClose={() => setPaidOpen(false)} onPaid={() => { setPaidOpen(false); load(); }} />
       <Modal open={unlockOpen} title="Mở khóa bảng lương" onCancel={() => setUnlockOpen(false)} okText="Mở khóa" okButtonProps={{ danger: true }} confirmLoading={busy === 'unlock'}
         onOk={async () => { if (await act('unlock', () => axios.post(`${PAYROLL_API}/${payroll.id}/unlock`, { reason: unlockReason }, authConfig()))) setUnlockOpen(false); }}>
         <p className="text-gray-600">Mở khóa sẽ cho sửa lại bảng lương; nhân viên tạm không xem được phiếu lương tháng này. Lý do được lưu vào lịch sử.</p>
