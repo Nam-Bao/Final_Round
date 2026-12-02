@@ -131,7 +131,7 @@ const printPayout = (data, monthLabel) => {
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const rows = data.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.employee_code || '')}</td><td>${esc(l.name)}</td><td>${esc(ROLE_LABEL[l.role] || l.role)}</td>
     <td>${l.method === 'BANK' ? `${esc(l.bank_name)}<br>${esc(l.bank_account_no)}` : l.method === 'CASH' || l.method === 'MISSING' ? 'Tiền mặt' : '—'}</td><td class="r">${money(l.amount)}</td><td></td></tr>`).join('');
-  const paid = data.paid_at ? `Đã chi ngày ${dayjs(data.paid_date || data.paid_at).format('DD/MM/YYYY')}, mã lệnh ${esc(data.paid_ref)}` : 'Chưa chi trả';
+  const paid = data.paid_at ? `Đã chi ngày ${dayjs(data.paid_date || data.paid_at).format('DD/MM/YYYY')}, mã giao dịch ${esc(data.paid_ref)}` : 'Chưa chi trả';
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Bảng kê chi trả lương ${monthLabel}</title>
     <style>body{font-family:'Times New Roman',serif;margin:24px;color:#111}h2{text-align:center;margin:4px 0}p{margin:4px 0}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
     th,td{border:1px solid #444;padding:5px 6px;vertical-align:top}th{background:#f1f5f9}.r{text-align:right;white-space:nowrap}.sign{display:flex;justify-content:space-around;margin-top:28px;text-align:center}
@@ -147,7 +147,7 @@ const printPayout = (data, monthLabel) => {
   w.document.close();
 };
 
-// Hộp chi trả: trước khi chi => bảng kê + nhập mã lệnh / ngày chi; đã chi => xem lại bảng kê đã chụp lại
+// Hộp chi trả: trước khi chi => bảng kê + nhập mã giao dịch / ngày chi; đã chi => xem lại bảng kê đã chụp lại
 export function PayoutModal({ open, payroll, month, onClose, onPaid }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -203,7 +203,7 @@ export function PayoutModal({ open, payroll, month, onClose, onPaid }) {
             <div className="border rounded-lg p-3"><div className="text-xs text-gray-500">Chuyển khoản</div><div className="text-lg font-semibold">{money(data.bank_total)}</div><div className="text-xs text-gray-500">{data.lines.filter((l) => l.method === 'BANK' && l.amount > 0).length} người</div></div>
             <div className="border rounded-lg p-3"><div className="text-xs text-gray-500">{paid ? 'Tiền mặt' : 'Chưa có tài khoản'}</div><div className={`text-lg font-semibold ${!paid && missing.length ? 'text-red-600' : ''}`}>{money(data.total - data.bank_total)}</div><div className="text-xs text-gray-500">{data.lines.filter((l) => ['CASH', 'MISSING'].includes(l.method)).length} người</div></div>
           </div>
-          {paid && <Alert className="mb-3" type="success" showIcon message={`Đã chi ngày ${dayjs(data.paid_date || data.paid_at).format('DD/MM/YYYY')}, mã lệnh ${data.paid_ref}. Bảng kê lưu theo số tiền và tài khoản lúc chi.`} />}
+          {paid && <Alert className="mb-3" type="success" showIcon message={`Đã chi ngày ${dayjs(data.paid_date || data.paid_at).format('DD/MM/YYYY')}, mã giao dịch ${data.paid_ref}. Bảng kê lưu theo số tiền và tài khoản lúc chi.`} />}
           {!paid && missing.length > 0 && (
             <Alert className="mb-3" type="error" showIcon message={`${missing.length} nhân viên chưa có tài khoản ngân hàng trong Hồ sơ nhân sự`}
               description={<div>Bổ sung tài khoản rồi mở lại hộp này, hoặc trả tiền mặt và tick xác nhận bên dưới. <Button size="small" type="link" onClick={() => navigate('/staff-records')}>Mở Hồ sơ nhân sự</Button></div>} />
@@ -219,9 +219,9 @@ export function PayoutModal({ open, payroll, month, onClose, onPaid }) {
         ]} />
       {!paid && data && (
         <div className="mt-3 space-y-2">
-          <div className="text-sm text-gray-600">Chuyển lương theo bảng kê (tải File chuyển lương để chuyển hàng loạt qua ngân hàng), rồi nhập mã lệnh chuyển. Sau bước này không mở khóa bảng lương được nữa.</div>
+          <div className="text-sm text-gray-600">Bước 1: tải File chuyển lương, dùng chức năng chi lương / chuyển tiền theo lô trên Internet Banking của phòng khám (hoặc chuyển từng người theo bảng kê). Bước 2: sau khi ngân hàng chuyển xong, nhập mã giao dịch ngân hàng trả về (in trên biên lai hoặc sao kê) và ngày chuyển. Sau bước này không mở khóa bảng lương được nữa.</div>
           <Space wrap>
-            <Input className="!w-64" maxLength={50} placeholder="Mã lệnh chuyển lương" value={ref} onChange={(e) => setRef(e.target.value)} />
+            <Input className="!w-64" maxLength={50} placeholder="Mã giao dịch ngân hàng (VD: FT26336...)" value={ref} onChange={(e) => setRef(e.target.value)} />
             <DatePicker value={date} onChange={(v) => v && setDate(v)} format="DD/MM/YYYY" allowClear={false}
               disabledDate={(d) => d.isAfter(dayjs(), 'day') || d.isBefore(month.endOf('month'), 'day')} />
           </Space>

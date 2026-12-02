@@ -1,0 +1,51 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Quản lý chung" as M
+boundary "Bảng lương" as UI
+control "service-booking" as BK
+control "service-identity" as ID
+database "booking_db" as DB
+M -> UI : Chọn tháng
+UI -> BK : GET /payroll?month
+BK -> DB : Chấm công, mức lương, việc treo
+BK --> UI : Việc còn treo / tạm tính
+alt Còn việc treo
+  UI --> M : Chưa tạo được bảng lương
+else Đã chốt công
+  M -> UI : Tạo bảng lương nháp
+  UI -> BK : POST /payroll/generate
+  BK -> DB : Lưu bảng lương nháp
+  M -> UI : Thêm khoản cộng / trừ, Duyệt & khóa
+  UI -> BK : POST /payroll/:id/lock
+  M -> UI : Chi trả lương
+  UI -> BK : GET /payroll/:id/payout
+  BK -> ID : Tài khoản ngân hàng nhân viên
+  BK --> UI : Bảng kê chi trả
+  M -> UI : Nhập mã lệnh, ngày chi
+  UI -> BK : POST /payroll/:id/paid
+  BK -> DB : Lưu bảng kê, tổng đã chi
+end
+@enduml

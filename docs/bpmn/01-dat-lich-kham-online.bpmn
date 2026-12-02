@@ -24,6 +24,8 @@
         <bpmn:flowNodeRef>msg</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>tm</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>rel</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>w2</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>tm2</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>e2</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>match</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>g3</bpmn:flowNodeRef>
@@ -82,7 +84,7 @@
     </bpmn:eventBasedGateway>
     <bpmn:intermediateCatchEvent id="msg" name="Nhận giao dịch">
       <bpmn:incoming>Flow_11</bpmn:incoming>
-      <bpmn:outgoing>Flow_15</bpmn:outgoing>
+      <bpmn:outgoing>Flow_18</bpmn:outgoing>
       <bpmn:messageEventDefinition id="Def_msg" />
     </bpmn:intermediateCatchEvent>
     <bpmn:intermediateCatchEvent id="tm" name="Hết giờ giữ chỗ">
@@ -94,50 +96,61 @@
       <bpmn:incoming>Flow_13</bpmn:incoming>
       <bpmn:outgoing>Flow_14</bpmn:outgoing>
     </bpmn:serviceTask>
-    <bpmn:endEvent id="e2" name="Lịch bị hủy">
+    <bpmn:eventBasedGateway id="w2" name="Có tiền về muộn?">
       <bpmn:incoming>Flow_14</bpmn:incoming>
-    </bpmn:endEvent>
-    <bpmn:serviceTask id="match" name="Đối chiếu mã lịch và số tiền">
-      <bpmn:incoming>Flow_15</bpmn:incoming>
+      <bpmn:outgoing>Flow_15</bpmn:outgoing>
       <bpmn:outgoing>Flow_16</bpmn:outgoing>
-    </bpmn:serviceTask>
-    <bpmn:exclusiveGateway id="g3" name="Số tiền?">
+    </bpmn:eventBasedGateway>
+    <bpmn:intermediateCatchEvent id="tm2" name="Hết ngày, không có tiền về">
       <bpmn:incoming>Flow_16</bpmn:incoming>
       <bpmn:outgoing>Flow_17</bpmn:outgoing>
-      <bpmn:outgoing>Flow_19</bpmn:outgoing>
-      <bpmn:outgoing>Flow_21</bpmn:outgoing>
-    </bpmn:exclusiveGateway>
-    <bpmn:serviceTask id="ok" name="Ghi nhận cọc, xác nhận lịch">
+      <bpmn:timerEventDefinition id="Def_tm2" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="e2" name="Lịch bị hủy">
       <bpmn:incoming>Flow_17</bpmn:incoming>
-      <bpmn:outgoing>Flow_18</bpmn:outgoing>
-    </bpmn:serviceTask>
-    <bpmn:endEvent id="e3" name="Lịch đã xác nhận">
-      <bpmn:incoming>Flow_18</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:serviceTask id="over" name="Xác nhận lịch, ghi phần dư vào Đối soát">
+    <bpmn:serviceTask id="match" name="Đối chiếu mã lịch và số tiền">
+      <bpmn:incoming>Flow_18</bpmn:incoming>
+      <bpmn:outgoing>Flow_19</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="g3" name="Số tiền?">
       <bpmn:incoming>Flow_19</bpmn:incoming>
       <bpmn:outgoing>Flow_20</bpmn:outgoing>
+      <bpmn:outgoing>Flow_22</bpmn:outgoing>
+      <bpmn:outgoing>Flow_24</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="ok" name="Ghi nhận cọc, xác nhận lịch">
+      <bpmn:incoming>Flow_20</bpmn:incoming>
+      <bpmn:outgoing>Flow_21</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="e3" name="Lịch đã xác nhận">
+      <bpmn:incoming>Flow_21</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="over" name="Xác nhận lịch, ghi phần dư vào Đối soát">
+      <bpmn:incoming>Flow_22</bpmn:incoming>
+      <bpmn:outgoing>Flow_23</bpmn:outgoing>
     </bpmn:serviceTask>
     <bpmn:endEvent id="e4" name="CSKH hoàn phần dư">
-      <bpmn:incoming>Flow_20</bpmn:incoming>
+      <bpmn:incoming>Flow_23</bpmn:incoming>
     </bpmn:endEvent>
     <bpmn:serviceTask id="less" name="Ghi chuyển thiếu vào Đối soát">
-      <bpmn:incoming>Flow_21</bpmn:incoming>
-      <bpmn:outgoing>Flow_22</bpmn:outgoing>
+      <bpmn:incoming>Flow_24</bpmn:incoming>
+      <bpmn:outgoing>Flow_25</bpmn:outgoing>
     </bpmn:serviceTask>
     <bpmn:endEvent id="e5" name="CSKH xử lý">
-      <bpmn:incoming>Flow_22</bpmn:incoming>
+      <bpmn:incoming>Flow_25</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:startEvent id="late" name="Tiền về sau khi hết giữ chỗ">
-      <bpmn:outgoing>Flow_23</bpmn:outgoing>
+    <bpmn:intermediateCatchEvent id="late" name="Tiền về sau khi lịch đã hủy">
+      <bpmn:incoming>Flow_15</bpmn:incoming>
+      <bpmn:outgoing>Flow_26</bpmn:outgoing>
       <bpmn:messageEventDefinition id="Def_late" />
-    </bpmn:startEvent>
-    <bpmn:serviceTask id="lg" name="Ghi chưa khớp vào Đối soát">
-      <bpmn:incoming>Flow_23</bpmn:incoming>
-      <bpmn:outgoing>Flow_24</bpmn:outgoing>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:serviceTask id="lg" name="Ghi giao dịch chưa khớp vào Đối soát">
+      <bpmn:incoming>Flow_26</bpmn:incoming>
+      <bpmn:outgoing>Flow_27</bpmn:outgoing>
     </bpmn:serviceTask>
-    <bpmn:endEvent id="e6" name="CSKH hoàn tiền">
-      <bpmn:incoming>Flow_24</bpmn:incoming>
+    <bpmn:endEvent id="e6" name="CSKH hoàn tiền cho khách">
+      <bpmn:incoming>Flow_27</bpmn:incoming>
     </bpmn:endEvent>
     <bpmn:sequenceFlow id="Flow_1" sourceRef="s" targetRef="choose" />
     <bpmn:sequenceFlow id="Flow_2" sourceRef="choose" targetRef="check" />
@@ -152,24 +165,27 @@
     <bpmn:sequenceFlow id="Flow_11" sourceRef="wait" targetRef="msg" />
     <bpmn:sequenceFlow id="Flow_12" sourceRef="wait" targetRef="tm" />
     <bpmn:sequenceFlow id="Flow_13" sourceRef="tm" targetRef="rel" />
-    <bpmn:sequenceFlow id="Flow_14" sourceRef="rel" targetRef="e2" />
-    <bpmn:sequenceFlow id="Flow_15" sourceRef="msg" targetRef="match" />
-    <bpmn:sequenceFlow id="Flow_16" sourceRef="match" targetRef="g3" />
-    <bpmn:sequenceFlow id="Flow_17" name="Đủ" sourceRef="g3" targetRef="ok" />
-    <bpmn:sequenceFlow id="Flow_18" sourceRef="ok" targetRef="e3" />
-    <bpmn:sequenceFlow id="Flow_19" name="Thừa" sourceRef="g3" targetRef="over" />
-    <bpmn:sequenceFlow id="Flow_20" sourceRef="over" targetRef="e4" />
-    <bpmn:sequenceFlow id="Flow_21" name="Thiếu" sourceRef="g3" targetRef="less" />
-    <bpmn:sequenceFlow id="Flow_22" sourceRef="less" targetRef="e5" />
-    <bpmn:sequenceFlow id="Flow_23" sourceRef="late" targetRef="lg" />
-    <bpmn:sequenceFlow id="Flow_24" sourceRef="lg" targetRef="e6" />
+    <bpmn:sequenceFlow id="Flow_14" sourceRef="rel" targetRef="w2" />
+    <bpmn:sequenceFlow id="Flow_15" sourceRef="w2" targetRef="late" />
+    <bpmn:sequenceFlow id="Flow_16" sourceRef="w2" targetRef="tm2" />
+    <bpmn:sequenceFlow id="Flow_17" sourceRef="tm2" targetRef="e2" />
+    <bpmn:sequenceFlow id="Flow_18" sourceRef="msg" targetRef="match" />
+    <bpmn:sequenceFlow id="Flow_19" sourceRef="match" targetRef="g3" />
+    <bpmn:sequenceFlow id="Flow_20" name="Đủ" sourceRef="g3" targetRef="ok" />
+    <bpmn:sequenceFlow id="Flow_21" sourceRef="ok" targetRef="e3" />
+    <bpmn:sequenceFlow id="Flow_22" name="Thừa" sourceRef="g3" targetRef="over" />
+    <bpmn:sequenceFlow id="Flow_23" sourceRef="over" targetRef="e4" />
+    <bpmn:sequenceFlow id="Flow_24" name="Thiếu" sourceRef="g3" targetRef="less" />
+    <bpmn:sequenceFlow id="Flow_25" sourceRef="less" targetRef="e5" />
+    <bpmn:sequenceFlow id="Flow_26" sourceRef="late" targetRef="lg" />
+    <bpmn:sequenceFlow id="Flow_27" sourceRef="lg" targetRef="e6" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="Diagram_01-dat-lich-kham-online">
     <bpmndi:BPMNPlane id="Plane_01-dat-lich-kham-online" bpmnElement="Collab_01-dat-lich-kham-online">
-      <bpmndi:BPMNShape id="Pool_01-dat-lich-kham-online_di" bpmnElement="Pool_01-dat-lich-kham-online" isHorizontal="true"><dc:Bounds x="160" y="196" width="2212" height="620" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Pool_01-dat-lich-kham-online_di" bpmnElement="Pool_01-dat-lich-kham-online" isHorizontal="true"><dc:Bounds x="160" y="196" width="2212" height="744" /></bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Ext_SePay_di" bpmnElement="Ext_SePay" isHorizontal="true"><dc:Bounds x="160" y="80" width="2212" height="60" /></bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Lane_K_di" bpmnElement="Lane_K" isHorizontal="true"><dc:Bounds x="190" y="196" width="2182" height="124" /></bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="Lane_H_di" bpmnElement="Lane_H" isHorizontal="true"><dc:Bounds x="190" y="320" width="2182" height="496" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_H_di" bpmnElement="Lane_H" isHorizontal="true"><dc:Bounds x="190" y="320" width="2182" height="620" /></bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="s_di" bpmnElement="s"><dc:Bounds x="286.0" y="240.0" width="36" height="36" />
         <bpmndi:BPMNLabel><dc:Bounds x="244.0" y="209.0" width="120" height="28" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
@@ -203,8 +219,14 @@
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="rel_di" bpmnElement="rel"><dc:Bounds x="1638.0" y="464.0" width="148" height="84" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="e2_di" bpmnElement="e2"><dc:Bounds x="1694.0" y="612.0" width="36" height="36" />
-        <bpmndi:BPMNLabel><dc:Bounds x="1652.0" y="651.0" width="120" height="28" /></bpmndi:BPMNLabel>
+      <bpmndi:BPMNShape id="w2_di" bpmnElement="w2"><dc:Bounds x="1687.0" y="729.0" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1612.0" y="707.0" width="84" height="28" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="tm2_di" bpmnElement="tm2"><dc:Bounds x="1694.0" y="860.0" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1652.0" y="899.0" width="120" height="28" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="e2_di" bpmnElement="e2"><dc:Bounds x="1870.0" y="860.0" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1828.0" y="899.0" width="120" height="28" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="match_di" bpmnElement="match"><dc:Bounds x="1638.0" y="340.0" width="148" height="84" />
       </bpmndi:BPMNShape>
@@ -226,13 +248,13 @@
       <bpmndi:BPMNShape id="e5_di" bpmnElement="e5"><dc:Bounds x="2222.0" y="612.0" width="36" height="36" />
         <bpmndi:BPMNLabel><dc:Bounds x="2180.0" y="651.0" width="120" height="28" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="late_di" bpmnElement="late"><dc:Bounds x="1518.0" y="736.0" width="36" height="36" />
-        <bpmndi:BPMNLabel><dc:Bounds x="1476.0" y="705.0" width="120" height="28" /></bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="lg_di" bpmnElement="lg"><dc:Bounds x="1638.0" y="712.0" width="148" height="84" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="e6_di" bpmnElement="e6"><dc:Bounds x="1870.0" y="736.0" width="36" height="36" />
+      <bpmndi:BPMNShape id="late_di" bpmnElement="late"><dc:Bounds x="1870.0" y="736.0" width="36" height="36" />
         <bpmndi:BPMNLabel><dc:Bounds x="1828.0" y="775.0" width="120" height="28" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="lg_di" bpmnElement="lg"><dc:Bounds x="1990.0" y="712.0" width="148" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="e6_di" bpmnElement="e6"><dc:Bounds x="2222.0" y="736.0" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="2180.0" y="775.0" width="120" height="28" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
         <di:waypoint x="322.0" y="258.0" />
@@ -299,53 +321,65 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_14_di" bpmnElement="Flow_14">
         <di:waypoint x="1712.0" y="548.0" />
-        <di:waypoint x="1712.0" y="612.0" />
+        <di:waypoint x="1712.0" y="729.0" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_15_di" bpmnElement="Flow_15">
+        <di:waypoint x="1737.0" y="754.0" />
+        <di:waypoint x="1870.0" y="754.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_16_di" bpmnElement="Flow_16">
+        <di:waypoint x="1712.0" y="779.0" />
+        <di:waypoint x="1712.0" y="860.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_17_di" bpmnElement="Flow_17">
+        <di:waypoint x="1730.0" y="878.0" />
+        <di:waypoint x="1870.0" y="878.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_18_di" bpmnElement="Flow_18">
         <di:waypoint x="1554.0" y="382.0" />
         <di:waypoint x="1638.0" y="382.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_16_di" bpmnElement="Flow_16">
+      <bpmndi:BPMNEdge id="Flow_19_di" bpmnElement="Flow_19">
         <di:waypoint x="1786.0" y="382.0" />
         <di:waypoint x="1863.0" y="382.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_17_di" bpmnElement="Flow_17">
+      <bpmndi:BPMNEdge id="Flow_20_di" bpmnElement="Flow_20">
         <di:waypoint x="1913.0" y="382.0" />
         <di:waypoint x="1990.0" y="382.0" />
         <bpmndi:BPMNLabel><dc:Bounds x="1919.0" y="365.0" width="96" height="14" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_18_di" bpmnElement="Flow_18">
+      <bpmndi:BPMNEdge id="Flow_21_di" bpmnElement="Flow_21">
         <di:waypoint x="2138.0" y="382.0" />
         <di:waypoint x="2222.0" y="382.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_19_di" bpmnElement="Flow_19">
+      <bpmndi:BPMNEdge id="Flow_22_di" bpmnElement="Flow_22">
         <di:waypoint x="1913.0" y="382.0" />
         <di:waypoint x="1972.0" y="382.0" />
         <di:waypoint x="1972.0" y="506.0" />
         <di:waypoint x="1990.0" y="506.0" />
         <bpmndi:BPMNLabel><dc:Bounds x="1977.0" y="392.0" width="96" height="14" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_20_di" bpmnElement="Flow_20">
+      <bpmndi:BPMNEdge id="Flow_23_di" bpmnElement="Flow_23">
         <di:waypoint x="2138.0" y="506.0" />
         <di:waypoint x="2222.0" y="506.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_21_di" bpmnElement="Flow_21">
+      <bpmndi:BPMNEdge id="Flow_24_di" bpmnElement="Flow_24">
         <di:waypoint x="1888.0" y="407.0" />
         <di:waypoint x="1888.0" y="630.0" />
         <di:waypoint x="1990.0" y="630.0" />
         <bpmndi:BPMNLabel><dc:Bounds x="1894.0" y="412.0" width="96" height="14" /></bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_22_di" bpmnElement="Flow_22">
+      <bpmndi:BPMNEdge id="Flow_25_di" bpmnElement="Flow_25">
         <di:waypoint x="2138.0" y="630.0" />
         <di:waypoint x="2222.0" y="630.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_23_di" bpmnElement="Flow_23">
-        <di:waypoint x="1554.0" y="754.0" />
-        <di:waypoint x="1638.0" y="754.0" />
+      <bpmndi:BPMNEdge id="Flow_26_di" bpmnElement="Flow_26">
+        <di:waypoint x="1906.0" y="754.0" />
+        <di:waypoint x="1990.0" y="754.0" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_24_di" bpmnElement="Flow_24">
-        <di:waypoint x="1786.0" y="754.0" />
-        <di:waypoint x="1870.0" y="754.0" />
+      <bpmndi:BPMNEdge id="Flow_27_di" bpmnElement="Flow_27">
+        <di:waypoint x="2138.0" y="754.0" />
+        <di:waypoint x="2222.0" y="754.0" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Msg_1_di" bpmnElement="Msg_1">
         <di:waypoint x="1184.0" y="216.0" />

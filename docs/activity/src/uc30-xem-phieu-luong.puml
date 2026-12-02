@@ -1,0 +1,29 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Nhân viên|
+|Hệ thống|
+|Nhân viên|
+start
+:Mở Phiếu lương;
+|Hệ thống|
+:Hiện tháng mới nhất đã duyệt;
+|Nhân viên|
+:Chọn tháng khác;
+|Hệ thống|
+if (Tháng đã duyệt và khóa?) then (có)
+  :Hiện thực nhận, khoản, vi phạm, chi tiết ca;
+else (không)
+  :Báo tháng chưa có phiếu lương;
+endif
+stop
+@enduml

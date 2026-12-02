@@ -1,0 +1,35 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Khách hàng|
+|Hệ thống|
+|Khách hàng|
+start
+:Nhập họ tên, email, SĐT, mật khẩu;
+|Hệ thống|
+if (Đủ thông tin và email chưa dùng?) then (không)
+  :Báo lỗi;
+  stop
+endif
+if (Có mã hồ sơ tại quầy?) then (có)
+  if (SĐT và mã đúng?) then (không)
+    :Báo sai, tăng số lần thử;
+    stop
+  endif
+  :Liên kết tài khoản với hồ sơ đã khám;
+else (không)
+  :Tạo tài khoản, hồ sơ "Bản thân";
+endif
+|Khách hàng|
+:Đăng nhập;
+stop
+@enduml

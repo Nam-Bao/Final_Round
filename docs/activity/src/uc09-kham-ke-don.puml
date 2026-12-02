@@ -1,0 +1,49 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Bác sĩ|
+|Hệ thống|
+|Bác sĩ|
+start
+:Chọn khách đầu hàng chờ;
+:Bấm "Bắt đầu khám";
+|Hệ thống|
+if (Đang khám dở khách khác?) then (có)
+  :Từ chối;
+  stop
+endif
+:Hiển thị hồ sơ, bệnh án cũ, soi da, sàng lọc;
+|Bác sĩ|
+:Nhập triệu chứng, chẩn đoán;
+:Chọn sản phẩm, dịch vụ, gói;
+|Hệ thống|
+:Cập nhật tạm tính chi phí;
+:Kiểm tra quy tắc an toàn;
+if (Có cảnh báo chống chỉ định?) then (có)
+  |Bác sĩ|
+  if (Giữ sản phẩm?) then (có)
+    :Ghi lý do;
+  else (không)
+    :Bỏ sản phẩm;
+  endif
+endif
+|Bác sĩ|
+if (Cần rà soát thêm?) then (có)
+  |Hệ thống|
+  :AI rà soát, gợi ý thay thế theo quy tắc;
+endif
+|Bác sĩ|
+:Bấm "Hoàn tất khám";
+|Hệ thống|
+:Lưu bệnh án, chuyển sang chờ thu tiền;
+stop
+@enduml

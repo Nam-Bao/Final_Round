@@ -1,0 +1,42 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Hồ sơ cá nhân" as UI
+control "service-identity" as ID
+database "identity_db" as DB
+U -> UI : Mở hồ sơ người khám
+UI -> ID : GET /profile/patients
+ID --> UI : Danh sách hồ sơ
+U -> UI : Thêm / sửa / xóa hồ sơ
+UI -> ID : POST / PUT / DELETE /profile/patients
+ID -> DB : Kiểm tra chủ sở hữu
+alt Không hợp lệ (thiếu tên, xóa hồ sơ gốc, không phải của mình)
+  ID --> UI : Báo lỗi
+else Hợp lệ
+  ID -> DB : Lưu thay đổi
+  ID --> UI : Thành công
+end
+@enduml

@@ -1,0 +1,53 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam rectangle {
+  BackgroundColor #E6F2F2
+  BorderColor #2F6F6F
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #B08900
+}
+skinparam cloud {
+  BackgroundColor #F3E8FF
+  BorderColor #7C3AED
+}
+rectangle "Web khách hàng\n(sàng lọc da, chatbot)" as WC
+rectangle "Web nội bộ\n(bác sĩ, CSKH, KTV, NVBH, quản lý)" as WA
+rectangle "API Gateway" as GW
+rectangle "service-ai-analysis" as AI {
+  rectangle "Kiểm tra ảnh\n(độ sáng, độ nét, góc mặt)" as IQ
+  rectangle "Phân tích da\n(4 nhóm, thang Hayashi)" as SK
+  rectangle "Gợi ý sản phẩm\ntheo quy tắc" as PM
+  rectangle "Nhận diện khuôn mặt\n(face-api, tại máy chủ)" as FA
+  rectangle "Kho kiến thức RAG" as KB
+  rectangle "Chatbot khách\n(công cụ có xin phép)" as CB
+  rectangle "Trợ lý nhân viên" as SA
+  rectangle "Hỗ trợ lâm sàng\n(rà soát đơn, tóm tắt hồ sơ)" as CL
+  rectangle "Bác sĩ xác nhận,\nxuất dữ liệu huấn luyện" as RV
+}
+cloud "Roboflow\n(phát hiện tổn thương da)" as RF
+cloud "Google Gemini\n(văn bản, đọc ảnh, embedding)" as GM
+database "medical_db\n(MongoDB)" as MDB
+rectangle "service-booking / commerce / identity\n(lịch hẹn, đơn hàng, chấm công, hồ sơ)" as SV
+WC -down-> GW
+WA -down-> GW
+GW -down-> AI
+IQ -right-> SK
+SK -right-> PM
+KB -[hidden]right-> CB
+CB -[hidden]right-> SA
+FA -[hidden]down-> KB
+IQ -[hidden]down-> FA
+SK -[hidden]down-> CB
+PM -[hidden]down-> SA
+KB -[hidden]down-> CL
+CB -[hidden]down-> RV
+AI -down-> RF : ảnh da
+AI -down-> GM : prompt, ảnh,\nđoạn kiến thức
+AI -down-> MDB : lượt soi, kiến thức,\ntóm tắt
+AI <-down-> SV : dữ liệu nghiệp vụ\n(token người dùng)
+@enduml

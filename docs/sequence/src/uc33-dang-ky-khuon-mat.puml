@@ -1,0 +1,45 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Nhân viên" as U
+actor "Quản lý chung" as M
+boundary "Chấm công" as UI
+control "service-media" as MD
+control "service-ai-analysis" as AI
+database "medical_db" as DB
+U -> UI : Đồng ý, chụp 3 ảnh
+UI -> MD : Tải ảnh (riêng tư)
+UI -> AI : POST /faces/enroll
+AI -> AI : Đúng 1 khuôn mặt đủ lớn, 3 ảnh cùng người
+alt Ảnh không đạt
+  AI --> UI : Báo lỗi từng ảnh
+else Đạt
+  AI -> DB : Lưu vector 128 chiều, chờ duyệt
+  AI --> M : Thông báo
+  M -> UI : Xem ảnh, duyệt / yêu cầu chụp lại
+  UI -> AI : POST duyệt
+  AI -> DB : Ghi kết quả duyệt
+end
+@enduml

@@ -1,0 +1,50 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Người đề xuất" as R
+actor "Quản lý chung" as M
+boundary "Mua hàng" as UI
+control "service-commerce" as CM
+database "commerce_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+R -> UI : Tạo đề xuất nhập
+UI -> CM : POST đề xuất
+CM -> DB : Lưu đề xuất chờ duyệt
+M -> UI : Duyệt (tự duyệt: lý do từ 10 ký tự)
+UI -> CM : Duyệt đề xuất
+M -> UI : Đặt hàng: nhà cung cấp, đơn giá, ngày giao
+UI -> CM : POST /purchase-orders
+alt Đề xuất đã có đơn
+  CM --> UI : Không tạo đơn thứ hai
+else
+  CM -> DB : Tạo đơn PO-ddmmyy-nnn
+  CM -> CM : Tạo PDF đơn đặt hàng
+  CM -> MAIL : Email kèm PDF cho nhà cung cấp
+  alt Gửi lỗi
+    CM --> UI : Đơn vẫn tạo, cho Gửi lại
+  end
+  CM --> R : Báo hàng sắp về
+end
+@enduml

@@ -1,0 +1,38 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Khách hàng|
+|Hệ thống|
+|Khách hàng|
+start
+:Mở Đơn hàng, bấm "Hủy đơn";
+|Hệ thống|
+if (Đơn đã giao cho GHN?) then (có)
+  :Không còn nút hủy;
+  stop
+endif
+switch (Đơn đã thanh toán bằng?)
+case (chuyển khoản)
+  |Khách hàng|
+  :Chọn nhận tiền hoặc nhận điểm;
+  |Hệ thống|
+case (điểm GlowSkin)
+  :Hoàn lại điểm ngay;
+case (COD)
+  :Không phát sinh hoàn tiền;
+endswitch
+:Hủy đơn, cộng lại kho;
+if (Hoàn tiền vào tài khoản?) then (có)
+  :Đưa vào danh sách chờ chuyển khoản;
+endif
+stop
+@enduml

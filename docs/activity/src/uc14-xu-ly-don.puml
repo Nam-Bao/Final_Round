@@ -1,0 +1,39 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Nhân viên bán hàng|
+|Hệ thống|
+|Nhân viên bán hàng|
+start
+:Chọn đơn chờ duyệt;
+if (Duyệt đơn?) then (hủy)
+  :Ghi bên yêu cầu và lý do;
+  |Hệ thống|
+  :Hủy đơn, cộng lại kho;
+  :Hoàn điểm / đưa vào chờ hoàn tiền;
+  stop
+endif
+|Nhân viên bán hàng|
+:Đóng gói, kiểm tra khối lượng;
+:Bấm "Tạo đơn - Gửi GHN";
+|Hệ thống|
+:Tạo vận đơn GHN, lưu mã vận đơn;
+:Nhận webhook trạng thái từ GHN;
+if (Giao thành công?) then (có)
+  :Đơn hoàn thành, gửi email khách;
+else (hủy / hoàn hàng)
+  :Hủy đơn;
+  |Nhân viên bán hàng|
+  :Chọn nguyên nhân (lỗi vận chuyển / khách không nhận);
+endif
+stop
+@enduml

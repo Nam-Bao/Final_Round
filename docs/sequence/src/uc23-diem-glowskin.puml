@@ -1,0 +1,39 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Đặt lịch / Thanh toán" as UI
+control "service-booking\n/ service-commerce" as SV
+database "PointTransactions" as DB
+U -> UI : Chọn trả bằng điểm GlowSkin
+UI -> SV : POST (phương thức điểm)
+SV -> DB : Tính số dư còn hạn
+alt Không đủ điểm
+  SV --> UI : Báo chọn cách trả khác
+else Đủ điểm
+  SV -> DB : Ghi dòng trừ điểm (một lần cho nghiệp vụ)
+  SV --> UI : Lịch xác nhận / đơn được tạo
+end
+@enduml

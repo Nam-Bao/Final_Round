@@ -1,0 +1,47 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Nhân viên" as U
+actor "Quản lý chung" as M
+boundary "Chấm công" as UI
+control "service-booking" as BK
+database "booking_db" as DB
+U -> UI : Chọn ca vi phạm, nhập giải trình
+UI -> BK : POST /attendance/explanations
+alt Quá hạn
+  BK --> UI : Đã quá hạn giải trình
+else Trong hạn
+  BK -> DB : Lưu giải trình
+  BK --> M : Thông báo
+  M -> UI : Chấp nhận / Từ chối / Ghi vắng
+  UI -> BK : POST /explanations/:id/review
+  BK -> DB : Cập nhật trạng thái ca
+end
+opt Ghi kỷ luật
+  M -> UI : Chọn hình thức, lý do
+  UI -> BK : POST /payroll/discipline
+  BK -> DB : Lưu quyết định theo tháng
+end
+@enduml

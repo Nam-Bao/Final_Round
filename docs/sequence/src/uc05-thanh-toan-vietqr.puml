@@ -1,0 +1,48 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Trang thanh toán" as UI
+actor "Ngân hàng / SePay" as SP <<hệ thống ngoài>>
+control "service-booking\n/ service-commerce" as SV
+database "CSDL" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+SV --> UI : Mã VietQR (số tiền, nội dung, hạn giữ chỗ)
+U -> SP : Quét mã, chuyển khoản
+SP -> SV : Webhook báo có tiền vào
+SV -> SV : Đọc mã trong nội dung, so số tiền
+alt Đúng mã, còn giữ chỗ, đủ tiền
+  SV -> DB : Xác nhận lịch / đơn, lưu giao dịch đã khớp
+  SV -> MAIL : Email xác nhận
+  SV --> UI : Thông báo thời gian thực
+  UI --> U : "Đã thanh toán"
+else Chuyển thừa
+  SV -> DB : Xác nhận, ghi phần dư chờ CSKH hoàn
+else Chuyển thiếu
+  SV -> DB : Chưa xác nhận, ghi khoản thiếu
+else Tiền về sau khi hết giữ chỗ
+  SV -> DB : Ghi "chưa khớp" để hoàn tiền
+end
+@enduml

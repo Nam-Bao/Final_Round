@@ -1,0 +1,55 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+actor "Chuyên gia" as E
+boundary "Web" as UI
+control "service-booking" as BK
+database "booking_db" as DB
+actor "ZEGOCLOUD" as ZG <<hệ thống ngoài>>
+U -> UI : Chọn lĩnh vực, chuyên gia, giờ, câu hỏi
+UI -> BK : POST /consultations
+BK -> DB : Kiểm tra trùng lịch khám / tư vấn
+alt Trùng lịch
+  BK --> UI : Chặn đặt
+else Hợp lệ
+  BK -> DB : Giữ chỗ, chờ thanh toán
+  BK --> UI : Chuyển sang thanh toán phí (UC05)
+end
+== Đến giờ hẹn ==
+U -> UI : Vào phòng
+E -> UI : Vào phòng
+UI -> BK : Lấy token phòng, ghi giờ vào
+UI -> ZG : Kết nối video
+E -> UI : Nhập nhận định, lời khuyên, sản phẩm
+UI -> BK : POST kết quả
+alt Chưa đủ 5 phút
+  BK --> UI : Chưa gửi được
+else Đủ điều kiện
+  BK -> DB : Lưu kết quả, hoàn thành, tính thù lao
+  BK --> U : Thông báo có kết quả
+end
+U -> UI : Xem kết quả, đánh giá chuyên gia
+@enduml

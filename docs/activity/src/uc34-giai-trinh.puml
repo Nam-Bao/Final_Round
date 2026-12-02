@@ -1,0 +1,38 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Nhân viên|
+|Quản lý chung|
+|Hệ thống|
+|Nhân viên|
+start
+:Chọn ca vi phạm, nhập giải trình;
+|Hệ thống|
+if (Còn trong hạn 24 giờ?) then (không)
+  :Ghi vắng;
+  stop
+endif
+:Lưu giải trình, báo quản lý;
+|Quản lý chung|
+if (Chấp nhận?) then (có)
+  |Hệ thống|
+  :Không tính vi phạm;
+else (không)
+  |Hệ thống|
+  :Giữ vi phạm, tính vào lương;
+  |Quản lý chung|
+  if (Cần kỷ luật?) then (có)
+    :Ghi quyết định kỷ luật;
+  endif
+endif
+stop
+@enduml

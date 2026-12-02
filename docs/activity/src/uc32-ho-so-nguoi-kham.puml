@@ -1,0 +1,33 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Khách hàng|
+|Hệ thống|
+|Khách hàng|
+start
+:Mở hồ sơ người khám;
+|Hệ thống|
+:Hiển thị các hồ sơ;
+|Khách hàng|
+:Thêm / sửa / xóa hồ sơ;
+|Hệ thống|
+if (Hồ sơ của tài khoản này?) then (không)
+  :Từ chối;
+  stop
+endif
+if (Xóa hồ sơ "Bản thân" hoặc thiếu thông tin?) then (có)
+  :Báo lỗi;
+  stop
+endif
+:Lưu thay đổi;
+stop
+@enduml

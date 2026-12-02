@@ -1,0 +1,48 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "CSKH" as U
+boundary "Không gian tư vấn" as UI
+control "service-booking" as BK
+control "service-identity" as ID
+database "booking_db" as DB
+actor "Bác sĩ" as D
+U -> UI : Chọn khách đặt hôm nay / nhập SĐT khách đến thẳng
+alt Khách đến thẳng
+  UI -> ID : Tìm hoặc tạo hồ sơ theo SĐT
+  UI -> BK : Tạo lịch tại quầy, hóa đơn ghi phí khám
+end
+U -> UI : Hỏi sàng lọc, bấm "Xác nhận đã hỏi khách"
+UI -> BK : Lưu sàng lọc an toàn, lý do khám, ảnh da
+BK -> DB : Ghi sàng lọc
+BK --> UI : Mở khóa nút chuyển khách, tình trạng bác sĩ
+U -> UI : Chọn bác sĩ, mời vào phòng
+alt Bác sĩ đang khám hoặc sắp hết ca
+  UI --> U : Cảnh báo, yêu cầu xác nhận
+end
+UI -> BK : Đưa vào hàng chờ
+BK -> DB : Cập nhật trạng thái chờ khám
+BK --> D : Thông báo thời gian thực (Socket.IO)
+@enduml

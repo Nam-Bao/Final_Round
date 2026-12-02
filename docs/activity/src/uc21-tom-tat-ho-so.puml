@@ -1,0 +1,39 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Bác sĩ|
+|Hệ thống|
+|Bác sĩ|
+start
+:Mở Sổ y bạ, bấm "Tóm tắt hồ sơ";
+|Hệ thống|
+if (Khách đã đồng ý?) then (không)
+  :Khóa nút tóm tắt;
+  stop
+endif
+:Gom hồ sơ, bỏ thông tin định danh;
+if (Hồ sơ đổi từ lần trước?) then (không)
+  :Dùng lại bản tóm tắt cũ;
+else (có)
+  :Gửi Gemini;
+  if (AI trả lời?) then (không)
+    :Báo không tóm tắt được;
+    stop
+  endif
+  :Bỏ ý có mã nguồn không hợp lệ;
+  :Lưu bản tóm tắt;
+endif
+:Ghi nhật ký người xem;
+|Bác sĩ|
+:Đọc tóm tắt, bấm nguồn xem bản ghi gốc;
+stop
+@enduml

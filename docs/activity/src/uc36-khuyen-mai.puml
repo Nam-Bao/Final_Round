@@ -1,0 +1,32 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Quản lý chung|
+|Hệ thống|
+|Quản lý chung|
+start
+:Nhập mã, mức giảm, điều kiện, thời gian;
+|Hệ thống|
+if (Mã đã tồn tại?) then (có)
+  :Báo trùng mã;
+  stop
+endif
+:Lưu mã;
+if (Mã công khai?) then (có)
+  :Hiện ở trang Khuyến mãi;
+else (nội bộ)
+  :Chỉ áp dụng tại quầy;
+endif
+|Quản lý chung|
+:Theo dõi lượt dùng, sửa / vô hiệu;
+stop
+@enduml

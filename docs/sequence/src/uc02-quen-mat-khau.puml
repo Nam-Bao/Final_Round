@@ -1,0 +1,52 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Khách hàng" as U
+boundary "Trang quên mật khẩu" as UI
+control "service-identity" as ID
+database "identity_db" as DB
+actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
+U -> UI : Nhập email
+UI -> ID : POST /forgot-password
+ID -> DB : Tìm tài khoản
+alt Email có thật và đã quá 60 giây từ lần gửi trước
+  ID -> DB : Lưu mã OTP đã băm (hạn 15 phút)
+  ID -> MAIL : Gửi email chứa mã OTP
+end
+ID --> UI : "Nếu email đã đăng ký, mã sẽ được gửi"
+U -> UI : Nhập mã OTP và mật khẩu mới
+UI -> ID : POST /reset-password
+ID -> DB : Kiểm tra mã, số lần sai, thời hạn
+alt Mã sai
+  ID -> DB : Tăng số lần sai (5 lần thì hủy mã)
+  ID --> UI : Báo số lần còn lại
+else Mã hết hạn hoặc đã dùng
+  ID --> UI : Từ chối
+else Mã đúng
+  ID -> DB : Lưu mật khẩu mới (bcrypt), hủy mã
+  ID -> MAIL : Email báo đã đổi mật khẩu
+  ID --> UI : Đổi mật khẩu thành công
+end
+@enduml

@@ -1,0 +1,53 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 12
+skinparam BoxPadding 8
+skinparam sequence {
+  ArrowColor #2F4F4F
+  LifeLineBorderColor #7A8B8B
+  ParticipantBackgroundColor #E6F2F2
+  ParticipantBorderColor #2F6F6F
+  ActorBackgroundColor #E6F2F2
+  ActorBorderColor #2F6F6F
+  GroupBorderColor #7A8B8B
+  GroupBackgroundColor #F7F7F7
+}
+skinparam BoundaryBackgroundColor #E6F2F2
+skinparam BoundaryBorderColor #2F6F6F
+skinparam ControlBackgroundColor #E6F2F2
+skinparam ControlBorderColor #2F6F6F
+skinparam DatabaseBackgroundColor #FFF8E1
+skinparam DatabaseBorderColor #B08900
+skinparam EntityBackgroundColor #E6F2F2
+autonumber "<b>0."
+actor "Quản lý chung" as M
+actor "Bác sĩ" as D
+boundary "Quy tắc an toàn" as UI
+control "service-booking" as BK
+control "service-ai-analysis" as AI
+database "booking_db" as DB
+M -> UI : Soạn quy tắc, nguồn y khoa
+UI -> AI : Tìm quy tắc tương tự
+AI --> UI : TRÙNG / MÂU THUẪN / LIÊN QUAN
+UI -> BK : POST /safety-rules
+alt Thiếu nguồn / trùng quy tắc đang áp dụng
+  BK --> UI : Không lưu được
+else
+  BK -> DB : Lưu nháp
+end
+M -> UI : Gửi xem xét
+UI -> BK : Chuyển sang đang xem xét
+BK --> D : Thông báo thời gian thực
+D -> UI : Đồng ý / Cần sửa (lý do)
+UI -> BK : Lưu ý kiến
+alt Có ý kiến Cần sửa
+  BK --> M : Không duyệt được, cần sửa và gửi lại
+else Tất cả đồng ý
+  M -> UI : Duyệt
+  UI -> BK : POST duyệt
+  BK -> DB : Đang áp dụng, ghi nhật ký
+end
+@enduml

@@ -1,0 +1,35 @@
+@startuml
+skinparam dpi 160
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ActivityBackgroundColor #E6F2F2
+skinparam ActivityBorderColor #2F6F6F
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08900
+skinparam SwimlaneBorderColor #7A8B8B
+skinparam SwimlaneTitleFontStyle bold
+skinparam ArrowColor #2F4F4F
+|Nhân viên|
+|Quản lý chung|
+|Hệ thống|
+|Nhân viên|
+start
+:Đồng ý xử lý dữ liệu khuôn mặt;
+:Chụp 3 ảnh;
+|Hệ thống|
+if (Mỗi ảnh 1 khuôn mặt đủ lớn, cùng 1 người?) then (không)
+  :Báo chụp lại;
+  stop
+endif
+:Lưu vector, chờ quản lý duyệt;
+|Quản lý chung|
+if (Duyệt?) then (có)
+  |Hệ thống|
+  :Dùng ảnh để so khi chấm công;
+else (chụp lại)
+  |Hệ thống|
+  :Báo nhân viên chụp lại;
+endif
+stop
+@enduml
