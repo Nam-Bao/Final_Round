@@ -1,40 +1,74 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Sổ lịch khám / Đơn hàng" as UI
-control "service-booking\n/ service-commerce" as SV
-database "CSDL" as DB
-U -> UI : Bấm tải PDF
-UI -> SV : GET /.../pdf
-SV -> DB : Kiểm tra chủ sở hữu, đọc hóa đơn đã lưu
-alt Không phải của khách
-  SV --> UI : 404 Không tìm thấy
-else
-  SV -> SV : Tạo PDF A5 (pdfmake)
-  SV --> UI : File PDF
-  UI --> U : Tải về máy
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_SoLichKham" as GD
+control "AppointmentController" as C
+control "PrintController" as PR
+entity "Invoices" as I
+entity "Orders" as O
+A -> GD: Vào trang "Sổ lịch khám" hoặc "Đơn hàng mỹ phẩm", bấm "Phiếu thanh toán (PDF)" hoặc "Hóa đơn (PDF)"
+activate GD
+GD -> GD: Kiểm tra loại chứng từ
+alt Phiếu thanh toán lịch khám
+  GD -> C: GET receiptPdf(appointment_id)
+  activate C
+  C -> I: findOne(appointment_id, customer_id)
+  C -> C: Kiểm tra lịch thuộc khách và đã chốt bill
+  alt Không phải lịch của khách
+    C --> GD: Trả về lỗi 404: không tìm thấy
+  else Hợp lệ
+    C -> C: Tạo file PDF khổ A5 từ hóa đơn đã lưu
+    C --> GD: Trả về file PDF
+  end
+  deactivate C
+else Hóa đơn đơn mỹ phẩm
+  GD -> PR: GET orderInvoicePdf(order_id)
+  activate PR
+  PR -> O: findByPk(order_id)
+  PR -> PR: Kiểm tra đơn thuộc khách và loại đơn
+  alt Đơn của người khác
+    PR --> GD: Trả về lỗi 404: không tìm thấy
+  else Đơn mỹ phẩm mua kèm sau khám
+    PR --> GD: Trả về lỗi 400: hướng dẫn tải phiếu thanh toán ở "Sổ lịch khám"
+  else Đơn đã trả hàng
+    PR -> PR: Tạo PDF khổ A5 có dấu "ĐÃ TRẢ HÀNG"
+    PR --> GD: Trả về file PDF
+  else Đơn đã nhận hàng
+    PR -> PR: Tạo PDF khổ A5 từ hóa đơn đã lưu
+    PR --> GD: Trả về file PDF
+  end
+  deactivate PR
 end
+GD -> GD: Tải file về máy
 @enduml

@@ -1,39 +1,77 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Đặt lịch / Thanh toán" as UI
-control "service-booking\n/ service-commerce" as SV
-database "PointTransactions" as DB
-U -> UI : Chọn trả bằng điểm GlowSkin
-UI -> SV : POST (phương thức điểm)
-SV -> DB : Tính số dư còn hạn
-alt Không đủ điểm
-  SV --> UI : Báo chọn cách trả khác
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_HoSoCaNhan" as GD
+control "PointsController" as C
+control "AppointmentController" as AP
+control "OrderController" as OC
+entity "PointTransactions" as P
+A -> GD: Vào trang "Hồ sơ cá nhân"
+activate GD
+GD -> C: GET getMyPoints()
+activate C
+C -> P: findAll(customer_id)
+C --> GD: Trả về số dư, điểm sắp hết hạn và lịch sử điểm
+deactivate C
+GD -> GD: Hiển thị số dư và lịch sử điểm
+A -> GD: Chọn "Trả cọc bằng điểm" khi đặt lịch, hoặc trả bằng điểm khi mua mỹ phẩm
+GD -> GD: Kiểm tra nơi dùng điểm
+alt Trả cọc lịch khám
+  GD -> AP: POST createAppointment(..., pay_with_points = true)
+  AP -> C: POST internalSpend(customer_id, points)
+else Mua mỹ phẩm
+  GD -> OC: POST checkout(..., payment_method = POINTS)
+  OC -> C: POST internalSpend(customer_id, points)
+end
+activate C
+C -> P: findAll(customer_id, còn hạn, sắp hết hạn trước)
+C -> C: Kiểm tra số dư điểm còn hạn
+alt Không đủ điểm còn hạn
+  C --> GD: Trả về lỗi 400: không đủ điểm, chọn cách trả khác
 else Đủ điểm
-  SV -> DB : Ghi dòng trừ điểm (một lần cho nghiệp vụ)
-  SV --> UI : Lịch xác nhận / đơn được tạo
+  C -> P: create(delta = -điểm, type = SPEND)
+  C --> GD: Báo đã trừ điểm; lịch hẹn được xác nhận / đơn được tạo ngay
+end
+deactivate C
+A -> GD: Hủy đơn đã trả bằng điểm (nếu có)
+GD -> GD: Kiểm tra đơn có trả bằng điểm
+opt Đơn trả bằng điểm bị hủy
+  OC -> C: POST internalCredit(customer_id, points, reference_id)
+  C -> P: findOne(reference_id, type = REFUND)
+  C -> C: Kiểm tra đã hoàn điểm cho đơn này chưa
+  opt Chưa hoàn
+    C -> P: create(delta = +điểm, type = REFUND)
+  end
 end
 @enduml

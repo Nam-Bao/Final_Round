@@ -1,0 +1,74 @@
+@startuml
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
+skinparam sequence {
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
+}
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (2) Đổi, hủy lịch tư vấn
+actor "Khách hàng" as A
+boundary "GD_SoLichKham" as GD
+control "ConsultationController" as C
+entity "Consultations" as T
+entity "PointTransactions" as P
+A -> GD: Vào trang "Sổ lịch khám", chọn lịch tư vấn, bấm "Đổi lịch" hoặc "Hủy lịch"
+activate GD
+GD -> GD: Kiểm tra yêu cầu của khách: đổi hay hủy lịch
+alt Đổi lịch
+  A -> GD: Chọn giờ mới
+  GD -> C: PUT rescheduleConsultation(id, date, time)
+  activate C
+  C -> T: findByPk(id)
+  C -> C: Kiểm tra số lần đã đổi, thời gian còn lại và giờ mới còn trống
+  alt Đã đổi 1 lần hoặc còn dưới 24 giờ
+    C --> GD: Trả về lỗi 400: không cho đổi lịch
+  else Lần đầu, trước giờ hẹn ít nhất 24 giờ
+    C -> T: update(date, time, reschedule_count = 1)
+    C --> GD: Báo đã đổi lịch tư vấn
+  end
+  deactivate C
+else Hủy lịch
+  GD -> C: PUT cancelConsultation(id)
+  activate C
+  C -> T: findByPk(id)
+  C -> C: Kiểm tra thời gian còn lại đến giờ hẹn
+  alt Trước giờ hẹn ít nhất 24 giờ
+    C -> T: update(status = CANCELLED, deposit_outcome = POINTS)
+    C -> P: points.credit(customer_id, fee)
+    C --> GD: Báo đã hủy, đổi phí thành điểm GlowSkin
+  else Trong vòng 24 giờ
+    C --> GD: Trả về lỗi 409 CONFIRM_FORFEIT: khách sẽ mất phí
+    A -> GD: Xác nhận hủy, chấp nhận mất phí
+    GD -> C: PUT cancelConsultation(id, accept_forfeit = true)
+    C -> T: update(status = CANCELLED, deposit_outcome = FORFEITED)
+    C --> GD: Báo đã hủy, không hoàn phí
+  end
+  deactivate C
+end
+@enduml

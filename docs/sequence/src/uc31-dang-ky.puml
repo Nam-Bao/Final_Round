@@ -1,43 +1,63 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Trang đăng ký" as UI
-control "service-identity" as ID
-database "identity_db" as DB
-U -> UI : Nhập họ tên, email, SĐT, mật khẩu (mã hồ sơ)
-UI -> ID : POST /auth/register
-ID -> DB : Email đã tồn tại?
-alt Email đã dùng
-  ID --> UI : 409 Email này đã được sử dụng
-else Có mã hồ sơ tại quầy
-  ID -> DB : Kiểm tra SĐT + mã, số lần thử
-  ID -> DB : Gắn email, mật khẩu vào tài khoản tạm
-  ID --> UI : Đăng ký thành công, đã liên kết hồ sơ
-else Khách mới
-  ID -> DB : Tạo User (CUSTOMER), Profile, PatientProfile "Bản thân"
-  ID --> UI : Đăng ký thành công
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách vãng lai" as A
+boundary "GD_DangKy" as GD
+control "AuthController" as C
+entity "Users" as U
+entity "Profiles" as PF
+entity "PatientProfiles" as PP
+A -> GD: Vào trang "Đăng ký", nhập họ tên, email, số điện thoại, mật khẩu
+activate GD
+GD -> GD: Kiểm tra đủ các trường bắt buộc
+alt Bỏ trống trường bắt buộc
+  GD -> GD: Báo nhập đủ thông tin
+else Đủ thông tin
+  GD -> C: POST register(full_name, email, phone, password)
+  activate C
+  C -> U: findOne(email)
+  U --> C: Trả về tài khoản trùng email (nếu có)
+  C -> C: Kiểm tra email đã được dùng chưa
+  alt Email đã đăng ký
+    C --> GD: Trả về lỗi 409: "Email này đã được sử dụng"
+  else Email chưa dùng
+    C -> C: Băm mật khẩu: bcrypt.hash(password)
+    C -> U: create(email, password, role = CUSTOMER)
+    C -> PF: create(user_id, full_name, phone)
+    C -> PP: create(user_id, relationship = "Bản thân")
+    C --> GD: Báo đăng ký thành công
+  end
+  deactivate C
 end
+GD -> GD: Hiển thị kết quả
 @enduml

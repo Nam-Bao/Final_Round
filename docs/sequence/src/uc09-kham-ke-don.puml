@@ -1,52 +1,101 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Bác sĩ" as D
-boundary "Phòng khám của bác sĩ" as UI
-control "service-booking" as BK
-control "service-ai-analysis" as AI
-actor "Gemini" as GM <<hệ thống ngoài>>
-database "booking_db" as DB
-D -> UI : Bấm Bắt đầu khám
-UI -> BK : PATCH trạng thái Đang khám
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Bác sĩ" as A
+boundary "GD_KhongGianKhamBenh" as GD
+control "AppointmentController" as C
+control "SafetyController" as SC
+entity "Appointments" as T
+entity "PatientSafeties" as PS
+entity "AiReviewLogs" as AL
+entity "SafetyOverrides" as SO
+control "MedicalRecordController" as MR
+A -> GD: Vào trang "Không gian khám bệnh", chọn khách đầu hàng chờ, bấm "Bắt đầu khám"
+activate GD
+GD -> C: PUT startExam(id)
+activate C
+C -> T: count(doctor_id, status = IN_EXAM)
+C -> C: Kiểm tra bác sĩ có đang khám dở khách khác
 alt Đang khám dở khách khác
-  BK --> UI : Từ chối
-else
-  BK --> UI : Hồ sơ, bệnh án cũ, soi da, sàng lọc
+  C --> GD: Trả về lỗi 409: không cho bắt đầu
+else Không khám dở
+  C -> T: findByPk(id)
+  C -> T: update(status = IN_EXAM, exam_started_at)
+  C --> GD: Trả về hồ sơ, ảnh và kết quả soi da
 end
-D -> UI : Nhập chẩn đoán, chọn sản phẩm / dịch vụ / gói
-UI -> BK : Kiểm tra quy tắc an toàn
-BK --> UI : Cảnh báo chống chỉ định (nếu có)
-opt Rà soát bằng AI
-  UI -> AI : POST rà soát đơn kê
-  AI -> GM : Chẩn đoán, tình trạng, thành phần
-  GM --> AI : Lưu ý
-  AI --> UI : Lưu ý của AI + sản phẩm thay thế theo quy tắc
+deactivate C
+GD -> GD: Hiển thị hồ sơ, bệnh án cũ, sàng lọc an toàn
+A -> GD: Nhập chẩn đoán, chọn sản phẩm, dịch vụ, gói liệu trình
+GD -> SC: POST checkSafety(profile_id, items)
+activate SC
+SC -> PS: findByPk(profile_id)
+SC --> GD: Trả về cảnh báo theo quy tắc an toàn
+deactivate SC
+GD -> GD: Kiểm tra có cảnh báo
+opt Có cảnh báo
+  A -> GD: Chọn giữ sản phẩm (ghi lý do) hoặc bỏ sản phẩm
+  GD -> GD: Kiểm tra cách xử lý của bác sĩ
+  alt Bỏ sản phẩm có cảnh báo
+    GD -> SC: POST checkSafety(profile_id, items còn lại)
+    SC --> GD: Trả về kết quả kiểm tra lại
+    GD -> GD: Cập nhật lại đơn và chi phí tạm tính
+  else Giữ sản phẩm, đã ghi lý do
+    GD -> GD: Ghi lý do vượt cảnh báo vào đơn
+  end
 end
-D -> UI : Ghi lý do / bỏ sản phẩm, bấm Hoàn tất khám
-UI -> BK : POST hoàn tất khám
-BK -> DB : Lưu bệnh án, đơn kê, lý do vượt cảnh báo
-BK --> UI : Chuyển khách sang chờ thu tiền
+newpage
+A -> GD: Bấm "Rà soát bằng AI" hoặc "Hoàn tất khám"
+GD -> GD: Kiểm tra bác sĩ có yêu cầu rà soát AI
+opt Bấm "Rà soát bằng AI"
+  GD -> SC: POST aiReview(appointment_id, items)
+  activate SC
+  SC -> AL: create(appointment_id, notes)
+  SC --> GD: Trả về lưu ý của AI và sản phẩm thay thế
+  deactivate SC
+  A -> GD: Bấm "Hoàn tất khám"
+end
+GD -> C: PUT finishExam(id, diagnosis, prescriptions, override_reasons)
+activate C
+C -> T: findByPk(id)
+C -> C: Kiểm tra các cảnh báo đã được xử lý
+alt Còn cảnh báo chưa ghi lý do
+  C --> GD: Trả về lỗi 400: yêu cầu ghi lý do hoặc bỏ sản phẩm
+else Mọi cảnh báo đã xử lý
+  C -> SO: create(appointment_id, reason)
+  C -> MR: POST createMedicalRecord(profile_id, diagnosis)
+  C -> T: update(status = WAITING_PAYMENT, diagnosis, prescribed_*)
+  C --> GD: Báo đã lưu bệnh án
+  GD -> GD: Cho in đơn thuốc A5
+end
+deactivate C
 @enduml

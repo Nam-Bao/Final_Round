@@ -1,48 +1,81 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Trang thanh toán" as UI
-actor "Ngân hàng / SePay" as SP <<hệ thống ngoài>>
-control "service-booking\n/ service-commerce" as SV
-database "CSDL" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-SV --> UI : Mã VietQR (số tiền, nội dung, hạn giữ chỗ)
-U -> SP : Quét mã, chuyển khoản
-SP -> SV : Webhook báo có tiền vào
-SV -> SV : Đọc mã trong nội dung, so số tiền
-alt Đúng mã, còn giữ chỗ, đủ tiền
-  SV -> DB : Xác nhận lịch / đơn, lưu giao dịch đã khớp
-  SV -> MAIL : Email xác nhận
-  SV --> UI : Thông báo thời gian thực
-  UI --> U : "Đã thanh toán"
-else Chuyển thừa
-  SV -> DB : Xác nhận, ghi phần dư chờ CSKH hoàn
-else Chuyển thiếu
-  SV -> DB : Chưa xác nhận, ghi khoản thiếu
-else Tiền về sau khi hết giữ chỗ
-  SV -> DB : Ghi "chưa khớp" để hoàn tiền
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_ThanhToan" as GD
+actor "SePay" as SP
+control "AppointmentController" as C
+entity "Appointments" as T
+entity "Invoices" as I
+entity "BankTransactions" as B
+A -> GD: Vào trang "Thanh toán" của lịch / đơn đang chờ
+activate GD
+GD -> GD: Hiển thị mã VietQR, số tiền, nội dung, thời gian giữ chỗ
+loop Mỗi 5 giây khi trang mở
+  GD -> C: GET checkPaymentStatus(id)
+  activate C
+  C -> T: findByPk(id)
+  T --> C: Trả về trạng thái thanh toán và hạn giữ chỗ
+  C --> GD: Trả về trạng thái thanh toán
+  deactivate C
 end
+C -> C: Kiểm tra hạn giữ chỗ 15 phút (tác vụ định kỳ)
+opt Hết 15 phút chưa chuyển khoản
+  C -> T: update(status = CANCELLED)
+  C --> GD: Báo lịch / đơn đã tự hủy, trả khung giờ
+end
+A -> SP: Quét mã, chuyển khoản
+SP -> C: POST sepayWebhook(content, transferAmount)
+activate C
+C -> C: Đọc mã O2O / TV / HD / SP trong nội dung chuyển khoản
+C -> T: findByPk(code)
+T --> C: Trả về lịch hẹn
+C -> C: Kiểm tra hạn giữ chỗ và số tiền chuyển
+alt Chuyển sau khi hết giữ chỗ
+  C -> B: create(status = UNMATCHED)
+else Chuyển thiếu
+  C -> B: create(status = PARTIAL)
+else Chuyển thừa
+  C -> T: update(status = CONFIRMED)
+  C -> I: update(deposit_paid)
+  C -> B: create(status = MATCHED, excess)
+  C -> C: Gửi email cho khách: sendEmail(PAYMENT_CONFIRMED)
+else Đủ tiền
+  C -> T: update(status = CONFIRMED)
+  C -> I: update(deposit_paid)
+  C -> B: create(status = MATCHED)
+  C -> C: Gửi email cho khách: sendEmail(PAYMENT_CONFIRMED)
+end
+deactivate C
+GD -> GD: Hiển thị "Đã thanh toán" khi trạng thái chuyển sang đã xác nhận
 @enduml

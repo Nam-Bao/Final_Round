@@ -1,40 +1,68 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Nhân viên" as U
-boundary "Phiếu lương" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-U -> UI : Mở Phiếu lương / chọn tháng
-UI -> BK : GET /payroll/me?month=YYYY-MM
-BK -> DB : Bảng lương đã khóa có tên nhân viên
-alt Tháng đã duyệt
-  BK -> DB : Khoản, kỷ luật, chi tiết ca
-  BK --> UI : Phiếu lương + trạng thái chi trả
-else Chưa duyệt / không có ca
-  BK --> UI : data = null
-  UI --> U : "Tháng ... chưa có phiếu lương"
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên" as A
+boundary "GD_PhieuLuong" as GD
+control "PayrollController" as C
+entity "Payrolls" as P
+entity "PayrollItems" as PI
+entity "DisciplinaryActions" as DA
+A -> GD: Vào trang "Phiếu lương"
+activate GD
+GD -> C: GET myPayslip()
+activate C
+C -> P: findOne(status = LOCKED, tháng mới nhất)
+C -> PI: findOne(payroll_id, employee_id)
+C --> GD: Trả về phiếu lương tháng mới nhất
+deactivate C
+GD -> GD: Hiển thị phiếu lương
+A -> GD: Chọn tháng khác bằng ô chọn tháng hoặc nút lùi / tiến
+GD -> GD: Kiểm tra tháng được chọn
+alt Tháng trong tương lai
+  GD -> GD: Không cho chọn
+else Tháng đã qua hoặc tháng này
+  GD -> C: GET myPayslip(month)
+  activate C
+  C -> P: findOne(month, status = LOCKED)
+  C -> C: Kiểm tra tháng đã có phiếu lương
+  alt Chưa có phiếu lương
+    C --> GD: Trả về lỗi 404: "Tháng MM/YYYY chưa có phiếu lương"
+  else Đã có phiếu lương
+    C -> PI: findOne(payroll_id, employee_id)
+    C -> DA: findAll(employee_id, month)
+    C --> GD: Trả về thực nhận, trạng thái chi trả, các khoản, vi phạm, kỷ luật, chi tiết ca
+  end
+  deactivate C
+  GD -> GD: Hiển thị phiếu lương
 end
 @enduml

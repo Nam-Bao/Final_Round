@@ -1,53 +1,60 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Người dùng" as U
-boundary "Trang đăng nhập" as UI
-control "API Gateway" as GW
-control "service-identity" as ID
-database "identity_db" as DB
-U -> UI : Nhập email, mật khẩu, bấm Đăng nhập
-UI -> GW : POST /api/auth/login
-GW -> GW : Kiểm tra số lần sai trong 15 phút
-alt Sai quá 10 lần
-  GW --> UI : 429 Tạm thời bị chặn
-else Cho phép
-  GW -> ID : Chuyển tiếp yêu cầu
-  ID -> DB : Tìm tài khoản theo email
-  DB --> ID : Tài khoản (mật khẩu đã băm, trạng thái)
-  ID -> ID : So mật khẩu bằng bcrypt
-  alt Sai email/mật khẩu hoặc tài khoản bị khóa
-    ID --> UI : 401/403 Thông báo lỗi chung
-  else Hợp lệ
-    ID -> ID : Tạo JWT (mã người dùng, vai trò, hạn 8 giờ)
-    ID --> UI : Token và thông tin người dùng
-    alt Khách hàng đăng nhập web nội bộ
-      UI --> U : Từ chối truy cập
-    else Đúng ứng dụng
-      UI --> U : Chuyển tới trang theo vai trò
-    end
-  end
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Người dùng" as A
+boundary "GD_DangNhap" as GD
+control "AuthController" as C
+entity "Users" as T
+A -> GD: Vào trang "Đăng nhập"
+activate GD
+GD -> GD: Hiển thị biểu mẫu đăng nhập
+A -> GD: Nhập email, mật khẩu, bấm "Đăng nhập"
+GD -> C: POST login(email, password)
+activate C
+C -> T: findOne(email)
+T --> C: Trả về tài khoản: user(password, status, role)
+C -> C: So khớp mật khẩu: bcrypt.compare(password, user.password)
+C -> C: Kiểm tra kết quả so khớp mật khẩu và trạng thái tài khoản
+alt Sai email hoặc mật khẩu
+  C --> GD: Trả về lỗi 401: "Email hoặc mật khẩu không chính xác"
+  GD -> GD: Hiển thị thông báo lỗi
+else Tài khoản đã bị khóa
+  C --> GD: Trả về lỗi 403: "Tài khoản đã bị khóa"
+  GD -> GD: Hiển thị thông báo lỗi
+else Hợp lệ
+  C -> C: Tạo token đăng nhập: jwt.sign(id, role, 8 giờ)
+  C --> GD: Trả về token và thông tin người dùng
+  deactivate C
+  GD -> GD: Chuyển tới trang chủ / trang tổng quan theo vai trò
 end
 @enduml

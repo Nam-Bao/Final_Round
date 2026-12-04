@@ -1,45 +1,101 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Quản lý chung" as M
-actor "Nhân viên" as U
-boundary "Lịch làm việc" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-M -> UI : Chọn nhân viên, ngày, ca
-UI -> BK : POST /shifts
-BK -> DB : Tạo ca (bỏ qua ca đã có)
-U -> UI : Xin nghỉ ca, ghi lý do
-UI -> BK : POST /shifts/request-off
-BK -> DB : Lưu đơn chờ duyệt
-BK --> M : Thông báo
-M -> UI : Duyệt / từ chối
-UI -> BK : PUT /shifts/requests/:id
-alt Duyệt
-  BK -> DB : Hủy ca, lịch hẹn trong ca -> Cần dời lịch
-else Từ chối
-  BK -> DB : Giữ ca
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Quản lý chung" as Q
+actor "Nhân viên" as A
+boundary "GD_LichLamViec" as GD
+boundary "GD_LichLamViecCuaToi" as GE
+control "ShiftController" as C
+entity "WorkShifts" as W
+entity "ShiftRequests" as SR
+entity "AttendanceRecords" as R
+entity "Appointments" as AP
+Q -> GD: Vào trang "Lịch làm việc", chọn nhân viên, ngày và ca, bấm xếp ca
+activate GD
+GD -> GD: Kiểm tra loại ca
+alt Ca khác ca sáng / chiều
+  GD -> GD: Chỉ cho xếp Ca Sáng hoặc Ca Chiều
+else Ca sáng hoặc ca chiều
+  GD -> C: POST createShifts(employee_ids, dates, shift_type)
+  activate C
+  C -> W: findAll(employee_ids, dates)
+  C -> W: bulkCreate(các ca chưa có)
+  C --> GD: Báo đã xếp ca (bỏ qua ca đã có)
+  deactivate C
 end
+Q -> GD: Bấm hủy một ca đã xếp (nếu cần)
+GD -> GD: Kiểm tra quản lý có yêu cầu hủy ca
+opt Hủy ca
+  GD -> C: DELETE deleteShift(id)
+  activate C
+  C -> R: count(shift_id)
+  C -> C: Kiểm tra ca đã có dữ liệu chấm công
+  alt Đã có dữ liệu chấm công
+    C --> GD: Trả về lỗi 400: "Ca này đã có dữ liệu chấm công, không thể hủy"
+  else Chưa có dữ liệu
+    C -> W: destroy(id)
+    C --> GD: Báo đã xóa ca
+  end
+  deactivate C
+end
+newpage
+A -> GE: Vào trang "Lịch làm việc của tôi", chọn ca, gửi đơn xin nghỉ kèm lý do
+activate GE
+GE -> C: POST createShiftRequest(shift_id, reason)
+activate C
+C -> W: findByPk(shift_id)
+C -> C: Kiểm tra ca thuộc nhân viên gửi đơn
+alt Ca của người khác
+  C --> GE: Trả về lỗi 403: từ chối
+else Ca của mình
+  C -> SR: create(shift_id, reason, status = PENDING)
+  C -> C: Báo quản lý: notify(manager)
+  C --> GE: Báo đã gửi đơn
+end
+deactivate C
+Q -> GD: Duyệt hoặc từ chối đơn xin nghỉ
+GD -> C: PUT handleShiftRequest(id, decision)
+activate C
+C -> SR: findByPk(id)
+C -> C: Kiểm tra quyết định của quản lý
+alt Từ chối
+  C -> SR: update(status = REJECTED)
+  C --> GD: Báo đã từ chối, giữ nguyên ca
+else Duyệt
+  C -> SR: update(status = APPROVED)
+  C -> W: destroy(shift_id)
+  C -> AP: update(status = NEED_RESCHEDULE) cho lịch hẹn trong ca
+  C --> GD: Báo đã duyệt, chuyển lịch hẹn sang "Cần dời lịch" để CSKH liên hệ
+end
+deactivate C
 @enduml

@@ -1,47 +1,102 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-participant "Máy chấm công" as K
-actor "Nhân viên" as U
-boundary "Trang Chấm công" as UI
-control "service-booking" as BK
-control "service-ai-analysis" as AI
-database "booking_db" as DB
-K -> BK : Lấy mã QR mới (20 giây)
-U -> UI : Quét mã, chụp ảnh khuôn mặt
-UI -> BK : POST /attendance/check
-BK -> DB : Kiểm tra mã QR, ca đang mở
-alt Mã hết hạn / không có ca
-  BK --> UI : Báo lỗi
-else Hợp lệ
-  BK -> AI : So khuôn mặt với ảnh gốc
-  AI --> BK : Khoảng cách vector 128 chiều
-  BK -> DB : Ghi giờ vào ca, đúng giờ / muộn
-  opt Không khớp khuôn mặt
-    BK -> DB : Gắn cờ, báo quản lý
-  end
-  BK --> UI : Kết quả chấm công
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên" as A
+actor "Quản lý chung" as Q
+boundary "GD_ChamCong" as GD
+boundary "GD_MayChamCong" as KI
+control "AttendanceController" as C
+control "FaceController" as FC
+entity "AttendanceQrs" as QR
+entity "AttendanceRecords" as R
+entity "WorkShifts" as WS
+entity "AttendanceExplanations" as EX
+entity "stafffaces" as SF
+A -> GD: Vào trang "Chấm công" trên điện thoại
+activate GD
+GD -> C: GET myToday()
+C -> WS: findOne(employee_id, date)
+C --> GD: Trả về ca hôm nay
+KI -> C: POST createQr() (20 giây một lần)
+C -> QR: create(kiosk_id, expires_at)
+A -> GD: Quét mã QR trên máy chấm công
+GD -> C: POST scanQr(code)
+C -> QR: findOne(code)
+C -> C: Kiểm tra mã QR còn hạn và ca đang mở
+alt Mã hết hạn hoặc không có ca
+  C --> GD: Trả về lỗi 400: báo lỗi, quét lại
+else Mã còn hạn, ca đang mở
+  C -> QR: update(used_by, used_at)
+  C --> GD: Trả về vé chấm công (ticket)
+end
+newpage
+A -> GD: Chụp ảnh khuôn mặt
+GD -> C: POST checkIn(ticket, photo_url, face_count)
+C -> QR: findByPk(qr_id)
+C -> WS: findByPk(shift_id)
+C -> C: Kiểm tra giờ chấm so với giờ ca
+alt Đi muộn
+  C -> R: create(check_in, late_minutes)
+  C -> C: Mở giải trình 24 giờ
+else Đúng giờ
+  C -> R: create(check_in) hoặc update(check_out)
+end
+C -> FC: POST verify(user_id, photo_url)
+FC -> SF: findOne(user_id)
+FC --> C: Trả về kết quả so khớp khuôn mặt
+C -> C: Kiểm tra kết quả so khớp khuôn mặt
+alt Không khớp ảnh gốc
+  C -> R: update(face_check = FLAGGED)
+  C -> C: Báo thời gian thực: notify(manager)
+  Q -> C: POST reviewFace(record_id, decision)
+else Khớp ảnh gốc
+  C -> R: update(face_check = OK)
+end
+C --> GD: Báo chấm công thành công
+C -> C: Kiểm tra ca hết giờ không chấm công: markAbsences()
+opt Hết ca không chấm
+  C -> R: create(status = ABSENT)
+  C -> C: Mở giải trình 24 giờ
+end
+A -> GD: Gửi giải trình kèm lý do (UC34)
+GD -> C: POST createExplanation(shift_id, reason)
+C -> C: Kiểm tra giải trình còn trong hạn 24 giờ
+alt Quá 24 giờ
+  C --> GD: Trả về lỗi 400: hết hạn giải trình, giữ vi phạm
+else Còn hạn
+  C -> EX: create(shift_id, reason)
+  C --> GD: Báo đã gửi giải trình, chờ quản lý duyệt
+  Q -> C: POST reviewExplanation(id, decision)
+  C -> EX: update(status)
 end
 @enduml

@@ -1,51 +1,84 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Khung chat" as UI
-control "service-ai-analysis" as AI
-database "Kho kiến thức\n(medical_db)" as KB
-actor "Gemini" as GM <<hệ thống ngoài>>
-control "service-booking\n/ commerce" as SV
-U -> UI : Nhập câu hỏi
-UI -> AI : POST /chat
-AI -> GM : Tạo embedding câu hỏi
-AI -> KB : Tìm đoạn liên quan (cosine + từ khóa)
-AI -> GM : Câu hỏi + các đoạn + công cụ
-alt Cần dữ liệu riêng
-  AI --> UI : Hỏi khách đồng ý
-  U -> UI : Đồng ý
-  UI -> AI : Lưu đồng ý (tối đa 60 phút)
-  AI -> SV : Gọi công cụ bằng token của khách
-  SV --> AI : Lịch hẹn / điểm / đơn hàng
-  AI -> GM : Dữ liệu công cụ
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách vãng lai / khách hàng" as A
+boundary "GD_ChatBot" as GD
+control "ChatbotController" as C
+actor "Gemini" as GM
+control "AppointmentController" as AP
+entity "knowledgechunks" as K
+entity "chatconsents" as CC
+A -> GD: Vào trang chủ, mở khung chat, nhập câu hỏi hoặc bấm câu hỏi gợi ý
+activate GD
+GD -> C: POST chat(message, history)
+activate C
+C -> C: Kiểm tra câu hỏi có cần dữ liệu riêng của khách
+opt Cần dữ liệu riêng (lịch hẹn, đơn hàng, soi da)
+  C -> C: Kiểm tra khách đã đăng nhập và đã đồng ý
+  alt Chưa đăng nhập
+    C --> GD: Trả về lời mời đăng nhập
+  else Đã đăng nhập, chưa đồng ý
+    C --> GD: Hỏi khách có đồng ý cho chatbot xem dữ liệu
+    A -> GD: Chọn đồng ý hoặc từ chối
+    GD -> GD: Kiểm tra lựa chọn của khách
+    alt Từ chối
+      GD -> GD: Đưa đường dẫn để khách tự xem
+    else Đồng ý
+      GD -> C: POST grantConsent()
+      C -> CC: create(user_id, expires_at = 60 phút)
+    end
+  else Đã đồng ý
+    C -> AP: GET getMyHistory() (bằng token của khách)
+    AP --> C: Trả về dữ liệu riêng của khách
+  end
 end
-alt Gemini trả lời
-  GM --> AI : Câu trả lời có trích nguồn
-  AI --> UI : Trả lời, nguồn [n], nút trả lời nhanh
-else Gemini lỗi
-  AI --> UI : Báo bận, mời gặp CSKH
+C -> C: Tạo embedding câu hỏi
+C -> K: find(vector gần nhất)
+K --> C: Trả về các đoạn kiến thức liên quan
+C -> C: Kiểm tra kho có nội dung phù hợp
+alt Kho không có nội dung
+  C --> GD: Trả về "chưa có thông tin", mời gặp CSKH, không đưa ra giá
+else Có nội dung
+  C -> GM: generateContent(câu hỏi, đoạn kiến thức)
+  GM --> C: Trả về câu trả lời hoặc lỗi
+  C -> C: Kiểm tra kết quả trả về từ Gemini
+  alt Gemini lỗi
+    C --> GD: Báo bận, mời gặp CSKH
+  else Gemini trả lời
+    C --> GD: Trả về câu trả lời, nguồn [n] và tối đa 3 nút trả lời nhanh
+  end
 end
+deactivate C
+GD -> GD: Hiển thị câu trả lời
+A -> GD: Bấm nguồn để mở trang hoặc bấm nút để hỏi tiếp
 @enduml

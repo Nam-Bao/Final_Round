@@ -1,57 +1,95 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "NV bán hàng" as S
-actor "Quản lý chung" as M
-boundary "Kiểm kho tuần" as UI
-control "service-commerce" as CM
-database "commerce_db" as DB
-S -> UI : Bắt đầu kiểm kho
-UI -> CM : GET mẫu phiếu + nháp tuần
-CM --> UI : Danh sách lô (không có số hệ thống)
-loop Từng lô
-  S -> UI : Nhập số đếm, lỗi, tình trạng
-  UI -> CM : PUT nháp dòng (khóa cho người đếm)
-  alt Lô đã do người khác đếm
-    CM --> UI : 409 Đã đếm bởi người khác
-  end
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên bán hàng" as B
+actor "Quản lý chung" as Q
+boundary "GD_KiemKhoTuan" as GD
+control "PurchasingController" as C
+entity "StockCountDrafts" as DR
+entity "StockCounts" as SC
+entity "MaterialLots" as ML
+entity "StockAdjustments" as AD
+B -> GD: Vào trang "Kho mỹ phẩm", mở tab "Kiểm kho tuần", bấm "Bắt đầu"
+activate GD
+GD -> C: GET stockCountTemplate(kind = PRODUCT)
+C -> ML: findAll(quantity_left > 0)
+C --> GD: Trả về các lô (không có cột số hệ thống)
+GD -> C: GET getStockCountDraft(kind = PRODUCT)
+C -> DR: findOne(tuần hiện tại)
+C --> GD: Trả về bản nháp chung của tuần
+B -> GD: Nhập số đếm, số lỗi, tình trạng một lô
+GD -> C: PUT saveDraftLine(lot_id, counted, defect, note)
+activate C
+C -> DR: findOne(tuần hiện tại)
+C -> C: Kiểm tra lô đã bị người khác đếm chưa
+alt Lô người khác đã đếm
+  C --> GD: Trả về lỗi 409: lô đã khóa cho người đếm
+else Lô chưa ai đếm hoặc do mình đếm
+  C -> DR: update(lines[lot_id] = số đếm, counted_by)
+  C --> GD: Báo đã lưu nháp, khóa lô
 end
-S -> UI : Gửi phiếu
-UI -> CM : POST /stock-counts
-alt Còn lô chưa đếm
-  CM --> UI : Không gửi được
-else
-  CM -> DB : So số đếm với số hệ thống
-  alt Khớp hết
-    CM -> DB : Phiếu hoàn tất
-  else Lệch
-    CM -> DB : Phiếu chờ quản lý
-    CM --> M : Thông báo + email
-    M -> UI : Đếm lại, nhập số chốt, nguyên nhân
-    UI -> CM : POST duyệt phiếu
-    CM -> DB : Điều chỉnh lô, tồn kho, ghi phiếu điều chỉnh
+deactivate C
+newpage
+B -> GD: Bấm "Nhả lô" hoặc "Gửi phiếu"
+GD -> GD: Kiểm tra yêu cầu: nhả lô hay gửi phiếu
+alt Nhả lô (người đếm, hoặc quản lý nhả hộ)
+  GD -> C: DELETE releaseDraftLine(lot_id)
+  C -> DR: update(xóa khóa lô)
+  C --> GD: Báo đã mở khóa lô cho người khác đếm
+else Gửi phiếu
+  GD -> C: POST submitStockCount(kind = PRODUCT)
+  activate C
+  C -> DR: findOne(tuần hiện tại)
+  C -> C: Kiểm tra còn lô chưa đếm
+  alt Còn lô chưa đếm
+    C --> GD: Trả về lỗi 400: báo số lô còn thiếu
+  else Đã đếm đủ
+    C -> SC: create(lines, so với số hệ thống)
+    C -> C: Kiểm tra số đếm so với số hệ thống
+    alt Lệch từ 1 sản phẩm
+      C -> SC: update(status = PENDING_REVIEW)
+      C -> C: Báo quản lý (thông báo và email): notify(manager)
+      C --> GD: Báo phiếu chờ quản lý
+      Q -> GD: Đếm lại các dòng lệch, nhập số chốt, ghi nguyên nhân (quản lý không tham gia đếm)
+      GD -> C: PUT reviewStockCount(id, final_counts, reasons)
+      C -> ML: update(quantity_left = số chốt)
+      C -> AD: create(stock_count_id, chênh lệch, nguyên nhân)
+      C --> GD: Báo đã điều chỉnh tồn kho
+    else Khớp hết
+      C -> SC: update(status = COMPLETED)
+      C --> GD: Báo phiếu hoàn tất
+    end
   end
+  deactivate C
 end
 @enduml

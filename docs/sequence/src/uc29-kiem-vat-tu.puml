@@ -1,50 +1,100 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Kỹ thuật viên" as T
-actor "Quản lý chung" as M
-boundary "Kiểm vật tư" as UI
-control "service-commerce" as CM
-database "commerce_db" as DB
-T -> UI : Bắt đầu kiểm vật tư
-UI -> CM : GET mẫu phiếu (kind=MATERIAL) + nháp tháng
-CM -> DB : Lô vật tư, đồng bộ tồn đầu kỳ
-CM --> UI : Danh sách lô (không có số hệ thống)
-loop Từng lô
-  T -> UI : Nhập số đếm, lỗi, tình trạng
-  UI -> CM : PUT nháp dòng (khóa cho người đếm)
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Kỹ thuật viên" as A
+actor "Quản lý chung" as Q
+boundary "GD_KiemVatTu" as GD
+control "PurchasingController" as C
+entity "StockCountDrafts" as DR
+entity "StockCounts" as SC
+entity "MaterialLots" as ML
+entity "StockAdjustments" as AD
+A -> GD: Vào trang "Kiểm vật tư", bấm "Bắt đầu kiểm vật tư"
+activate GD
+GD -> C: GET stockCountTemplate(kind = MATERIAL)
+C -> ML: findAll(vật tư, quantity_left > 0)
+C --> GD: Trả về các lô vật tư (đơn vị tính, "Tồn đầu kỳ"), không có số hệ thống
+GD -> C: GET getStockCountDraft(kind = MATERIAL)
+C -> DR: findOne(tháng hiện tại)
+C --> GD: Trả về nháp chung của tháng
+A -> GD: Nhập số đếm, số lỗi, tình trạng một lô
+GD -> C: PUT saveDraftLine(lot_id, counted, defect, note)
+activate C
+C -> DR: findOne(tháng hiện tại)
+C -> C: Kiểm tra lô đã bị người khác đếm chưa
+alt Lô người khác đã đếm
+  C --> GD: Trả về lỗi 409: lô đã khóa
+else Lô chưa ai đếm hoặc do mình đếm
+  C -> DR: update(lines[lot_id] = số đếm, counted_by)
+  C --> GD: Báo đã lưu nháp, khóa lô
 end
-T -> UI : Gửi phiếu
-UI -> CM : POST /stock-counts (MATERIAL)
-CM -> DB : Lập phiếu KV, tính hao hụt từ lần kiểm trước
-alt Lệch
-  CM --> M : Chuông "Kiểm vật tư lệch cần kiểm tra"
-  M -> UI : Xem hao hụt, đếm lại, chốt số, nguyên nhân
-  UI -> CM : POST duyệt phiếu
-  CM -> DB : Điều chỉnh lô, tồn vật tư, phiếu điều chỉnh
-else Khớp
-  CM -> DB : Phiếu hoàn tất
+deactivate C
+newpage
+A -> GD: Bấm "Nhả lô" hoặc "Gửi phiếu"
+GD -> GD: Kiểm tra yêu cầu: nhả lô hay gửi phiếu
+alt Nhả lô
+  GD -> C: DELETE releaseDraftLine(lot_id)
+  C -> DR: update(xóa khóa lô)
+  C --> GD: Báo đã mở khóa lô
+else Gửi phiếu
+  GD -> C: POST submitStockCount(kind = MATERIAL)
+  activate C
+  C -> DR: findOne(tháng hiện tại)
+  C -> C: Kiểm tra còn lô chưa đếm
+  alt Còn lô chưa đếm
+    C --> GD: Trả về lỗi 400: báo số lô còn thiếu
+  else Đã đếm đủ
+    C -> SC: create(code = KV-..., lines)
+    C -> C: Kiểm tra số đếm so với số hệ thống, tính hao hụt
+    alt Có lệch
+      C -> SC: update(status = PENDING_REVIEW)
+      C -> C: Báo chuông "Kiểm vật tư lệch cần kiểm tra": notify(manager)
+      C --> GD: Báo phiếu chờ quản lý
+      Q -> GD: Xem bảng hao hụt (trên 5% tô đỏ), đếm lại, nhập số chốt, ghi nguyên nhân
+      GD -> C: PUT reviewStockCount(id, final_counts, reasons)
+      C -> C: Kiểm tra vai trò người chốt phiếu
+      alt Kỹ thuật viên
+        C --> GD: Trả về lỗi 403: từ chối, KTV không xem bảng hao hụt
+      else Quản lý chung
+        C -> ML: update(quantity_left = số chốt)
+        C -> AD: create(reason = "Kiểm kho KV-...")
+        C --> GD: Báo đã điều chỉnh tồn vật tư
+      end
+    else Khớp
+      C -> SC: update(status = COMPLETED)
+      C --> GD: Báo phiếu hoàn tất
+    end
+  end
+  deactivate C
 end
 @enduml

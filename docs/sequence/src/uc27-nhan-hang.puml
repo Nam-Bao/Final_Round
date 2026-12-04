@@ -1,50 +1,76 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "NV bán hàng" as S
-actor "Quản lý chung" as M
-boundary "Nhận hàng" as UI
-control "service-commerce" as CM
-database "commerce_db" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-S -> UI : Nhập số giao, số đếm, lỗi, lô, NSX, HSD, ảnh
-UI -> CM : POST /goods-receipts
-alt HSD đã qua / thiếu ảnh hàng lỗi
-  CM --> UI : Không lưu được
-else
-  CM -> DB : Lập biên bản NH-ddmmyy-nnn
-  CM -> DB : Dòng khớp: nhập kho thành lô mới
-  alt Có chênh lệch
-    CM --> M : Thông báo + email
-    M -> UI : Kiểm tra thực tế, chọn số nhận / trả / giao bù
-    UI -> CM : POST quyết định
-    CM -> DB : Nhập kho phần được nhận
-    CM -> MAIL : Email nhà cung cấp
-  else Khớp hết
-    CM -> MAIL : Email xác nhận cho nhà cung cấp
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên bán hàng" as B
+actor "Quản lý chung" as Q
+boundary "GD_KhoMyPham" as GD
+control "PurchasingController" as C
+entity "PurchaseOrders" as PO
+entity "GoodsReceipts" as GR
+entity "MaterialLots" as ML
+B -> GD: Vào trang "Kho mỹ phẩm (nhận hàng, kiểm kho)", mở đơn chờ nhận hàng, bấm "Nhận hàng"
+activate GD
+GD -> C: GET listPurchaseOrders(status = SENT, PARTIAL)
+C -> PO: findAll(status)
+C --> GD: Trả về các dòng của đơn đặt hàng
+B -> GD: Nhập số giao, số đếm, số lỗi, số lô, NSX, HSD, nhãn phụ, số đăng ký; chụp ảnh phiếu giao
+GD -> C: POST receiveGoods(order_id, lines, photos)
+activate C
+C -> PO: findByPk(order_id)
+C -> C: Kiểm tra hạn dùng của lô, ảnh và ghi chú
+alt Lô đã quá hạn dùng
+  C --> GD: Trả về lỗi 400: không cho nhận
+else Hàng móp, vỡ thiếu ảnh hoặc ghi chú
+  C --> GD: Trả về lỗi 400: không cho lưu
+else Hợp lệ
+  C -> GR: create(code = NH-ddmmyy-nnn, lines)
+  C -> C: Kiểm tra số đếm, số lỗi so với số giao
+  alt Lệch hoặc có lỗi
+    C -> GR: update(status = PENDING_REVIEW)
+    C -> C: Báo quản lý (thông báo và email): notify(manager)
+    C --> GD: Báo biên bản chờ quản lý
+    Q -> GD: Kiểm tra thực tế, ghi nhận xét, chọn số nhận, trả lại hoặc yêu cầu giao bù
+    GD -> C: PUT reviewReceipt(id, accepted, returned, note)
+    C -> ML: create(lô mới cho phần được nhận)
+    C -> PO: update(status = PARTIAL hoặc COMPLETED)
+    C -> C: Gửi email chênh lệch cho nhà cung cấp: sendEmail(RECEIPT_DIFF)
+    C --> GD: Báo đã chốt biên bản
+  else Khớp, không lỗi
+    C -> ML: create(lô mới cho từng dòng)
+    C -> PO: update(status = COMPLETED)
+    C -> C: Gửi email xác nhận cho nhà cung cấp: sendEmail(RECEIPT_OK)
+    C --> GD: Báo đã nhập kho
   end
-  CM -> DB : Đơn Hoàn tất / Nhận một phần
 end
+deactivate C
 @enduml

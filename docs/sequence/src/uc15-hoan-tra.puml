@@ -1,59 +1,67 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-actor "NV bán hàng" as S
-actor "Quản lý" as M
-actor "CSKH" as C
-boundary "Web" as UI
-control "service-commerce" as CM
-actor "GHN" as GHN <<hệ thống ngoài>>
-database "commerce_db" as DB
-U -> UI : Yêu cầu hoàn trả (sản phẩm, lý do, ảnh)
-UI -> CM : POST /returns
-CM -> DB : Lưu yêu cầu lần n, số tiền hoàn theo đơn gốc
-S -> UI : Duyệt, tạo đơn lấy hàng
-CM -> GHN : Tạo đơn lấy hàng
-GHN -> CM : Webhook hàng về kho
-S -> UI : Kiểm tra hàng (ảnh, nhận xét, nhập lại kho?)
-UI -> CM : POST kiểm tra hàng
-alt Hàng lỗi / không nhập kho / lần 2 trở đi
-  CM --> M : Chờ quản lý kiểm tra
-  M -> UI : Kiểm tra thực tế, chốt Đạt / Không đạt
-  UI -> CM : POST kết quả kiểm tra
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (1) Gửi yêu cầu, duyệt hoặc từ chối
+actor "Khách hàng" as A
+actor "NV bán hàng" as B
+boundary "GD_HoanTraHang" as GD
+control "ReturnController" as C
+entity "Orders" as O
+entity "OrderReturns" as R
+A -> GD: Vào trang "Đơn hàng", chọn "Yêu cầu hoàn trả", nhập sản phẩm, lý do, ảnh
+activate GD
+GD -> C: POST createReturn(order_id, items, reason, images, resolution)
+activate C
+C -> O: findOne(id, customer_id)
+C -> R: findOne(order_id)
+C -> C: Kiểm tra đơn gốc: hàng khuyến mãi, thời hạn 7 ngày
+alt Hoàn tiền hàng mua lúc khuyến mãi
+  C --> GD: Trả về lỗi 400: chỉ đổi đúng sản phẩm
+else Hợp lệ (chưa quá 7 ngày)
+  C -> R: create(attempt = n, refund_amount)
+  C --> GD: Báo đã gửi yêu cầu, thông báo NV bán hàng
+  B -> GD: Xem yêu cầu, chọn duyệt hoặc từ chối
+  GD -> GD: Kiểm tra quyết định của nhân viên: duyệt hay từ chối
+  alt Từ chối
+    B -> GD: Ghi lý do từ chối
+    GD -> C: PUT rejectReturn(id, reason)
+    C -> R: update(status = REJECTED)
+    C --> GD: Hiện lý do từ chối cho khách, kết thúc yêu cầu
+  else Duyệt
+    GD -> C: PUT approveReturn(id)
+    C -> R: update(status = APPROVED)
+    C --> GD: Báo đã duyệt, chuyển sang lấy hàng (sơ đồ 2)
+  end
 end
-alt Không đạt
-  S -> UI : Gửi trả khách qua GHN / chờ khách đến lấy
-else Đổi hàng
-  S -> UI : Tạo đơn đổi 0 đ
-else Hoàn tiền
-  S -> UI : Chốt hoàn tiền
-  CM -> DB : Đơn trả bằng điểm: cộng lại điểm; đơn trả tiền: chờ CSKH
-  C -> UI : Đã chuyển khoản, nhập mã giao dịch
-  UI -> CM : POST xác nhận hoàn tiền
-  CM -> DB : Đã hoàn tiền, ghi khoản hoàn vào đối soát
-end
-CM --> U : Email kết quả
+deactivate C
 @enduml

@@ -1,48 +1,82 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Trang Đặt lịch" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-U -> UI : Chọn hồ sơ, hình thức, bác sĩ, ngày
-UI -> BK : GET khung giờ trống
-BK -> DB : Lịch hẹn của bác sĩ trong ngày
-BK --> UI : Khung giờ (giờ đã đặt bị khóa)
-U -> UI : Chọn giờ, ghi chú, (ảnh da), bấm Đặt lịch
-UI -> BK : POST /appointments
-BK -> DB : Kiểm tra giờ còn trống, hồ sơ đã khám xong chưa
-alt Giờ vừa bị người khác đặt
-  BK --> UI : Báo chọn giờ khác
-else Khách mới
-  BK -> DB : Tạo lịch chờ thanh toán (giữ chỗ 15 phút)
-  BK --> UI : Chuyển sang trang thanh toán cọc (UC05)
-else Khách cũ
-  BK -> DB : Tạo lịch đã xác nhận, phí khám 0 đ
-  BK -> MAIL : Email xác nhận lịch
-  BK --> UI : Đặt lịch thành công
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_DatLich" as GD
+control "AppointmentController" as C
+entity "Appointments" as T
+entity "Invoices" as I
+entity "PointTransactions" as P
+A -> GD: Vào trang "Đặt lịch", chọn hồ sơ, hình thức khám, bác sĩ, ngày
+activate GD
+GD -> C: GET getTakenSlots(doctor_id, date)
+activate C
+C -> T: findAll(doctor_id, appointment_date)
+T --> C: Trả về các giờ đã đặt
+C --> GD: Trả về danh sách giờ đã có người đặt
+deactivate C
+GD -> GD: Hiển thị khung giờ trống
+A -> GD: Chọn giờ, nhập ghi chú, tải ảnh (khám trực tuyến), bấm "Đặt lịch"
+GD -> GD: Kiểm tra ảnh vùng da (khám trực tuyến)
+alt Khám trực tuyến chưa tải ảnh
+  GD -> GD: Không cho đặt lịch
+else Đủ thông tin
+  GD -> C: POST createAppointment(profile_id, doctor_id, date, time, type, notes, images)
+  activate C
+  C -> T: findAll(doctor_id, date, time)
+  T --> C: Trả về lịch trùng giờ (nếu có)
+  C -> C: Kiểm tra khung giờ còn trống
+  alt Giờ vừa có người đặt
+    C --> GD: Trả về lỗi 409: chọn giờ khác
+  else Giờ còn trống
+    C -> T: count(patient_profile_id, status = COMPLETED)
+    T --> C: Trả về số lần đã khám xong
+    C -> C: Kiểm tra khách mới / khách cũ và cách trả cọc
+    alt Khách cũ
+      C -> T: create(status = CONFIRMED)
+      C -> I: create(exam_fee = 0)
+      C -> C: Gửi email cho khách: sendEmail(BOOKING_CONFIRMED)
+    else Khách mới, trả cọc bằng điểm
+      C -> P: points.spend(customer_id, deposit)
+      C -> T: create(status = CONFIRMED)
+      C -> I: create(deposit_paid)
+    else Khách mới, chuyển khoản
+      C -> T: create(status = PENDING_PAYMENT)
+      C -> I: create(deposit)
+    end
+    C --> GD: Trả về lịch hẹn
+    deactivate C
+    GD -> GD: Chuyển sang trang thanh toán cọc (UC05) hoặc "Sổ lịch khám"
+  end
 end
 @enduml

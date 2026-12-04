@@ -1,50 +1,112 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Giỏ hàng / Thanh toán" as UI
-control "service-commerce" as CM
-actor "GHN" as GHN <<hệ thống ngoài>>
-database "commerce_db" as DB
-U -> UI : Thêm sản phẩm, mở thanh toán
-U -> UI : Chọn địa chỉ
-UI -> CM : Tính phí vận chuyển
-CM -> GHN : API tính phí
-GHN --> CM : Phí ship
-CM --> UI : Phí ship
-U -> UI : Nhập mã, chọn cách thanh toán, Đặt hàng
-UI -> CM : POST /orders
-CM -> DB : Kiểm tra mã, tồn kho
-alt Mã không hợp lệ / không đủ điểm
-  CM --> UI : Báo lỗi
-else Hợp lệ
-  CM -> DB : Tạo đơn, trừ kho (giữ chỗ nếu chuyển khoản)
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_MyPham" as GD
+control "CartController" as CC
+control "OrderController" as C
+control "PromotionController" as PC
+control "PointsController" as PT
+actor "GHN" as G
+entity "Carts" as CA
+entity "CartItems" as CI
+entity "Orders" as O
+entity "OrderDetails" as OD
+entity "Products" as P
+A -> GD: Vào trang "Mỹ phẩm", thêm sản phẩm vào giỏ
+activate GD
+GD -> CC: POST addToCart(product_id, quantity)
+activate CC
+CC -> P: findByPk(product_id)
+CC -> CC: Kiểm tra loại sản phẩm
+alt Thuốc kê đơn
+  CC --> GD: Trả về lỗi 400: không bán thuốc kê đơn trực tuyến
+else Không phải thuốc kê đơn
+  CC -> CA: findOne(user_id)
+  CC -> CI: create(cart_id, product_id, quantity)
+  CC --> GD: Trả về giỏ hàng
+end
+deactivate CC
+A -> GD: Mở giỏ, nhấn "Thanh toán", nhập địa chỉ
+GD -> C: POST calculateGHNFee(district_id, ward_code, weight)
+activate C
+C -> G: POST /shipping-order/fee
+G --> C: Trả về phí vận chuyển hoặc lỗi
+C -> C: Kiểm tra phản hồi tính phí của GHN
+alt Thiếu quận / phường
+  C --> GD: Báo khách cập nhật địa chỉ
+else Đủ địa chỉ
+  C --> GD: Trả về phí vận chuyển
+end
+deactivate C
+newpage
+A -> GD: Nhập mã khuyến mãi (nếu có)
+GD -> PC: POST applyPromotion(code, subtotal)
+activate PC
+PC -> PC: Kiểm tra mã: hợp lệ, còn lượt, đủ giá trị tối thiểu, không phải mã nội bộ
+alt Mã không hợp lệ
+  PC --> GD: Trả về lỗi: không áp dụng mã
+else Mã hợp lệ
+  PC --> GD: Trả về số tiền giảm
+end
+deactivate PC
+A -> GD: Chọn cách thanh toán, bấm "Đặt hàng"
+GD -> C: POST checkout(address, promo_code, payment_method)
+activate C
+C -> CA: findOne(user_id)
+C -> CI: findAll(cart_id)
+C -> C: Kiểm tra số điểm khi trả bằng điểm
+alt Không đủ điểm
+  C --> GD: Trả về lỗi 400: không cho chọn cách trả này
+else Đủ điểm hoặc không trả bằng điểm
+  C -> O: create(status, payment_method, total)
+  C -> OD: bulkCreate(order_id, items)
+  C -> P: update(stock - quantity)
+  C -> CI: destroy(cart_id)
+  C -> C: Kiểm tra cách thanh toán khách chọn
   alt Chuyển khoản
-    CM --> UI : Mã VietQR (UC05), giữ chỗ 15 phút
-  else COD / điểm
-    CM --> UI : Đơn chờ duyệt, email đặt hàng thành công
+    C --> GD: Trả về đơn chờ thanh toán (quá 15 phút tự hủy)
+    GD -> GD: Chuyển sang thanh toán VietQR (UC05)
+  else Trả bằng điểm GlowSkin
+    C -> PT: POST internalSpend(customer_id, points)
+    C -> O: update(payment_status = PAID)
+    C -> C: Gửi email cho khách: sendEmail(ORDER_PLACED)
+    C --> GD: Trả về đơn đã thanh toán, chờ duyệt
+  else COD
+    C -> C: Gửi email cho khách: sendEmail(ORDER_PLACED)
+    C --> GD: Trả về đơn chờ duyệt
   end
 end
+deactivate C
+GD -> GD: Hiển thị kết quả đặt hàng
 @enduml

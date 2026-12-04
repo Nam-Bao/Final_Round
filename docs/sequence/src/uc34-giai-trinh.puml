@@ -1,47 +1,81 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Nhân viên" as U
-actor "Quản lý chung" as M
-boundary "Chấm công" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-U -> UI : Chọn ca vi phạm, nhập giải trình
-UI -> BK : POST /attendance/explanations
-alt Quá hạn
-  BK --> UI : Đã quá hạn giải trình
-else Trong hạn
-  BK -> DB : Lưu giải trình
-  BK --> M : Thông báo
-  M -> UI : Chấp nhận / Từ chối / Ghi vắng
-  UI -> BK : POST /explanations/:id/review
-  BK -> DB : Cập nhật trạng thái ca
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên" as A
+actor "Quản lý chung" as Q
+boundary "GD_ChamCong" as GD
+boundary "GD_ChamCongNhanVien" as GQ
+control "AttendanceController" as C
+control "PayrollController" as PC
+entity "AttendanceExplanations" as EX
+entity "AttendanceRecords" as R
+entity "DisciplinaryActions" as DA
+A -> GD: Vào trang "Chấm công", chọn ca có vi phạm, nhập lý do (kèm ảnh), gửi
+activate GD
+GD -> C: POST createExplanation(shift_id, reason, photo)
+activate C
+C -> C: Kiểm tra còn trong hạn (24 giờ sau khi hết ca)
+alt Đã quá hạn
+  C --> GD: Trả về lỗi 400: "Đã quá hạn giải trình", ca bị ghi vắng
+else Còn hạn
+  C -> EX: create(shift_id, reason)
+  C -> C: Báo quản lý: notify(manager)
+  C --> GD: Báo đã gửi giải trình
 end
-opt Ghi kỷ luật
-  M -> UI : Chọn hình thức, lý do
-  UI -> BK : POST /payroll/discipline
-  BK -> DB : Lưu quyết định theo tháng
+deactivate C
+newpage
+Q -> GQ: Vào trang "Chấm công nhân viên", xem giải trình, chọn "Chấp nhận", "Từ chối" hoặc ghi vắng
+activate GQ
+GQ -> C: POST reviewExplanation(id, decision)
+activate C
+C -> EX: update(status = decision)
+C -> C: Kiểm tra quyết định của quản lý
+alt Chấp nhận
+  C -> R: update(status = OK, không tính vi phạm)
+  C --> GQ: Báo đã cập nhật trạng thái ca
+else Từ chối hoặc ghi vắng
+  C -> R: update(giữ vi phạm)
+  C -> R: count(employee_id, tháng, có vi phạm)
+  C -> C: Kiểm tra số vi phạm trong tháng
+  alt Quá 3 vi phạm hoặc có vi phạm nghiêm trọng
+    C --> GQ: Báo nhân viên mất thưởng chuyên cần
+    Q -> GQ: Ghi quyết định kỷ luật (nhắc nhở, khiển trách, kéo dài thời hạn nâng lương)
+    GQ -> PC: POST createDiscipline(employee_id, month, level, reason)
+    PC -> DA: create(employee_id, month, level, reason)
+    PC --> GQ: Báo đã lưu quyết định (hiện trên bảng lương, phiếu lương)
+  else Dưới 3 vi phạm, không nghiêm trọng
+    C --> GQ: Báo đã giữ vi phạm
+  end
 end
+deactivate C
 @enduml

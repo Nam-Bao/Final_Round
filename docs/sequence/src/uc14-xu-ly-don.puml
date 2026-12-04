@@ -1,46 +1,100 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "NV bán hàng" as S
-boundary "Quản lý đơn hàng" as UI
-control "service-commerce" as CM
-actor "GHN" as GHN <<hệ thống ngoài>>
-database "commerce_db" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-S -> UI : Chọn đơn chờ duyệt, duyệt, đóng gói
-S -> UI : Bấm Tạo đơn - Gửi GHN
-UI -> CM : POST /orders/:id/ghn
-CM -> GHN : Tạo vận đơn
-GHN --> CM : Mã vận đơn
-CM -> DB : Lưu mã vận đơn, trạng thái đang giao
-CM --> UI : Thành công
-GHN -> CM : Webhook lấy hàng / giao thành công
-CM -> DB : Cập nhật trạng thái
-CM -> MAIL : Email cho khách
-alt GHN hủy / hoàn hàng
-  GHN -> CM : Webhook hủy / hoàn
-  CM -> DB : Hủy đơn, chờ nhân viên chọn nguyên nhân
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên bán hàng" as A
+boundary "GD_QuanLyDonHang" as GD
+control "OrderController" as C
+actor "GHN" as G
+entity "Orders" as O
+entity "Products" as P
+entity "PromotionUsages" as PU
+A -> GD: Vào trang "Quản lý đơn hàng", chọn đơn chờ duyệt
+activate GD
+GD -> C: GET getAllOrdersForAdmin(status = PENDING)
+activate C
+C -> O: findAll(status)
+C --> GD: Trả về đơn, địa chỉ và khối lượng
+deactivate C
+A -> GD: Bấm "Hủy đơn" hoặc duyệt đơn
+GD -> GD: Kiểm tra lựa chọn của nhân viên: hủy hay duyệt đơn
+alt Hủy đơn
+  A -> GD: Ghi bên yêu cầu, lý do
+  GD -> C: PUT cancelOrder(id, initiator, reason)
+  activate C
+  C -> O: findByPk(id)
+  C -> P: update(stock + quantity)
+  C -> O: update(status = CANCELLED, refund_status)
+  C --> GD: Báo đã hủy đơn (chuyển khoản: chờ hoàn tiền; điểm: hoàn điểm)
+  deactivate C
+else Duyệt đơn
+  A -> GD: Đóng gói, kiểm tra khối lượng, bấm "Tạo đơn - Gửi GHN"
+  GD -> C: PUT updateOrderStatus(id, SHIPPING, weight)
+  activate C
+  C -> O: findByPk(id)
+  C -> G: POST /shipping-order/create
+  G --> C: Trả về mã vận đơn hoặc lỗi
+  C -> C: Kiểm tra phản hồi tạo vận đơn của GHN
+  alt Địa chỉ / khối lượng không hợp lệ
+    C --> GD: Báo "Lỗi từ GHN", giữ đơn đã duyệt
+  else Tạo vận đơn thành công
+    C -> O: update(status = SHIPPING, ghn_order_code)
+    C --> GD: Báo đơn đang giao
+  end
+  deactivate C
+  G -> C: POST ghnWebhook(order_code, status)
+  activate C
+  C -> O: findOne(ghn_order_code)
+  C -> C: Kiểm tra trạng thái vận đơn GHN báo về
+  alt Giao thành công
+    C -> O: update(status = COMPLETED)
+    C -> C: Gửi email cho khách: sendEmail(ORDER_DELIVERED)
+  else GHN hủy vận đơn / hoàn hàng
+    C -> O: update(status = CANCELLED, return_cause = null)
+    C -> C: Báo thời gian thực: notify(sales, "orders")
+  end
+  deactivate C
 end
+A -> GD: Chọn nguyên nhân hoàn hàng (với đơn hoàn về): lỗi vận chuyển hoặc khách không nhận
+GD -> C: PUT setReturnCause(id, cause)
+activate C
+C -> C: Kiểm tra nguyên nhân hoàn hàng
+alt Lỗi vận chuyển
+  C -> PU: destroy(order_id)
+  C -> O: update(return_cause = SHIPPING_ERROR)
+  C --> GD: Báo đã ghi nguyên nhân, trả lượt mã khuyến mãi
+else Khách không nhận
+  C -> O: update(return_cause = CUSTOMER_REFUSED)
+  C --> GD: Báo đã ghi nguyên nhân, không trả lượt mã
+end
+deactivate C
 @enduml

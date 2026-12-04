@@ -1,41 +1,61 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Nhân viên" as U
-boundary "Hỏi quy trình" as UI
-control "service-ai-analysis" as AI
-database "Sổ tay nội bộ" as KB
-actor "Gemini" as GM <<hệ thống ngoài>>
-U -> UI : Chọn chủ đề, câu hỏi
-UI -> AI : POST /staff/handbook (kèm vai trò)
-AI -> KB : Tìm mục sổ tay theo vai trò
-alt Không có nội dung
-  AI --> UI : Chưa có trong sổ tay, mời hỏi quản lý
-else
-  AI -> GM : Câu hỏi + các mục sổ tay
-  GM --> AI : Trả lời từng bước, nguồn
-  AI --> UI : Trả lời, nguồn, câu hỏi tiếp theo
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên" as A
+boundary "GD_HoiQuyTrinh" as GD
+control "ChatbotController" as C
+actor "Gemini" as GM
+entity "knowledgechunks" as K
+A -> GD: Vào trang "Tổng quan" của web nội bộ, bấm "Hỏi quy trình", chọn chủ đề theo vai trò
+activate GD
+GD -> C: GET handbookTopics(role)
+activate C
+C --> GD: Trả về chủ đề và câu hỏi thường gặp
+deactivate C
+GD -> GD: Hiển thị câu hỏi thường gặp của chủ đề
+A -> GD: Chọn câu hỏi thường gặp hoặc tự gõ câu hỏi
+GD -> C: POST handbookAsk(question, topic)
+activate C
+C -> K: find(source = sổ tay, vai trò được xem, vector gần nhất)
+K --> C: Trả về các mục sổ tay liên quan
+C -> C: Kiểm tra sổ tay có nội dung phù hợp
+alt Sổ tay không có nội dung
+  C --> GD: Trả về "chưa có trong sổ tay", mời hỏi quản lý
+else Có nội dung
+  C -> GM: generateContent(câu hỏi, mục sổ tay)
+  GM --> C: Trả về câu trả lời theo từng bước
+  C --> GD: Trả về câu trả lời, nguồn và tối đa 3 câu hỏi tiếp theo
 end
+deactivate C
+GD -> GD: Hiển thị câu trả lời
 @enduml

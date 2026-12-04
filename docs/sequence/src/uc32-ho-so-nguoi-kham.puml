@@ -1,42 +1,76 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Hồ sơ cá nhân" as UI
-control "service-identity" as ID
-database "identity_db" as DB
-U -> UI : Mở hồ sơ người khám
-UI -> ID : GET /profile/patients
-ID --> UI : Danh sách hồ sơ
-U -> UI : Thêm / sửa / xóa hồ sơ
-UI -> ID : POST / PUT / DELETE /profile/patients
-ID -> DB : Kiểm tra chủ sở hữu
-alt Không hợp lệ (thiếu tên, xóa hồ sơ gốc, không phải của mình)
-  ID --> UI : Báo lỗi
-else Hợp lệ
-  ID -> DB : Lưu thay đổi
-  ID --> UI : Thành công
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_HoSoCaNhan" as GD
+control "ProfileController" as C
+entity "PatientProfiles" as PP
+A -> GD: Vào trang "Hồ sơ cá nhân", chọn tab hồ sơ người khám
+activate GD
+GD -> C: GET getMyPatientProfiles()
+activate C
+C -> PP: findAll(user_id)
+C --> GD: Trả về các hồ sơ ("Bản thân" luôn có)
+deactivate C
+A -> GD: Bấm "Thêm hồ sơ", "Sửa" hoặc "Xóa"
+GD -> GD: Kiểm tra yêu cầu: thêm, sửa hay xóa
+alt Xóa hồ sơ
+  GD -> C: DELETE deletePatientProfile(id)
+  activate C
+  C -> PP: findByPk(id)
+  C -> C: Kiểm tra quyền sở hữu và loại hồ sơ
+  alt Hồ sơ "Bản thân"
+    C --> GD: Trả về lỗi 400: không cho xóa hồ sơ gốc
+  else Hồ sơ người khám hộ
+    C -> PP: destroy(id)
+    C --> GD: Báo đã xóa hồ sơ
+  end
+  deactivate C
+else Thêm hoặc sửa
+  A -> GD: Nhập họ tên, mối quan hệ, ngày sinh, giới tính, số điện thoại
+  GD -> GD: Kiểm tra đủ họ tên và mối quan hệ
+  alt Thiếu họ tên hoặc mối quan hệ
+    GD -> GD: Báo nhập đủ
+  else Thêm hồ sơ
+    GD -> C: POST createPatientProfile(data)
+    C -> PP: create(user_id, data)
+    C --> GD: Báo đã lưu hồ sơ mới
+  else Sửa hồ sơ
+    GD -> C: PUT updatePatientProfile(id, data)
+    C -> PP: findByPk(id)
+    C -> C: Kiểm tra quyền sở hữu hồ sơ
+    C -> PP: update(data)
+    C --> GD: Báo đã lưu thay đổi
+  end
 end
 @enduml

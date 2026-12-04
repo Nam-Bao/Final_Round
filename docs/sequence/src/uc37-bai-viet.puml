@@ -1,46 +1,105 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
 actor "Bác sĩ" as D
-actor "Quản lý chung" as M
-boundary "Bài viết / Quản lý trang" as UI
-control "service-media" as MD
-database "media_db" as DB
-D -> UI : Soạn bài, gửi duyệt
-UI -> MD : POST /news/submissions
-MD -> DB : Lưu bài chờ duyệt
-MD --> M : Thông báo
-M -> UI : Duyệt / yêu cầu chỉnh sửa
-alt Duyệt
-  UI -> MD : POST /submissions/:id/approve
-  MD -> DB : Tạo bài viết, đăng website
-else Yêu cầu sửa
-  UI -> MD : POST /submissions/:id/request-changes
-  MD -> DB : Lưu lý do (tối thiểu 10 ký tự)
-  MD --> D : Báo cần chỉnh sửa
+actor "Quản lý chung" as Q
+boundary "GD_BaiVietCuaToi" as GD
+boundary "GD_QuanLyTrang" as GQ
+control "NewsController" as C
+control "PageController" as PG
+entity "ArticleSubmissions" as SB
+entity "ArticleReviews" as AR
+entity "Articles" as AT
+entity "Banners" as BN
+entity "Popups" as PU
+entity "ClinicInfos" as CI
+D -> GD: Vào trang "Bài viết của tôi", soạn bài (tiêu đề, tóm tắt, nội dung, ảnh, nguồn), bấm "Gửi duyệt"
+activate GD
+GD -> C: POST createSubmission(title, summary, content, images, sources)
+activate C
+C -> SB: create(status = PENDING)
+C -> C: Báo quản lý: notify(manager)
+C --> GD: Báo đã gửi duyệt
+deactivate C
+D -> GD: Bấm "Rút bài" hoặc "Xóa" (nếu muốn)
+GD -> GD: Kiểm tra yêu cầu của bác sĩ
+alt Rút bài đang chờ duyệt
+  GD -> C: POST withdrawSubmission(id)
+  C -> SB: update(status = DRAFT)
+  C --> GD: Báo đã chuyển bài về bản nháp
+else Xóa bài
+  GD -> C: DELETE deleteSubmission(id)
+  C -> SB: findByPk(id)
+  C -> C: Kiểm tra bài đã từng gửi duyệt
+  alt Đã từng gửi duyệt
+    C --> GD: Trả về lỗi 400: chỉ xóa được bản nháp chưa gửi lần nào
+  else Bản nháp chưa gửi
+    C -> SB: destroy(id)
+    C --> GD: Báo đã xóa bài
+  end
 end
-M -> UI : Tạo banner, popup, sửa thông tin phòng khám
-UI -> MD : POST /pages/banners, /pages/popups, PUT /pages/clinic-info
+newpage
+Q -> GQ: Vào trang "Quản lý trang", xem bài, chọn "Duyệt" hoặc "Yêu cầu chỉnh sửa"
+activate GQ
+GQ -> GQ: Kiểm tra quyết định của quản lý
+alt Yêu cầu chỉnh sửa
+  Q -> GQ: Ghi lý do yêu cầu sửa
+  GQ -> C: POST requestChanges(id, reason)
+  activate C
+  C -> C: Kiểm tra lý do từ 10 ký tự
+  alt Dưới 10 ký tự
+    C --> GQ: Trả về lỗi 400: không lưu bài viết
+  else Đủ 10 ký tự
+    C -> SB: update(status = NEED_CHANGES)
+    C -> AR: create(action = REQUEST_CHANGES, note)
+    C --> GQ: Báo đã gửi lý do cho bác sĩ
+  end
+  deactivate C
+else Duyệt
+  GQ -> C: POST approveSubmission(id)
+  activate C
+  C -> SB: update(status = APPROVED)
+  C -> AT: create(từ bài đã duyệt, status = PUBLISHED)
+  C -> AR: create(action = APPROVE)
+  C --> GQ: Báo đã đăng bài lên website
+  deactivate C
+end
+Q -> GQ: Tạo banner, popup (ảnh, liên kết, thời gian hiển thị), sửa thông tin phòng khám
+GQ -> PG: POST banners.create(image, link, start_at, end_at)
+PG -> BN: create(data)
+GQ -> PG: POST popups.create(image, link, start_at, end_at)
+PG -> PU: create(data)
+GQ -> PG: PUT clinicInfo.update(data)
+PG -> CI: update(data)
+PG --> GQ: Báo đã lưu; banner, popup hiển thị đúng thời gian và đếm lượt bấm
 @enduml

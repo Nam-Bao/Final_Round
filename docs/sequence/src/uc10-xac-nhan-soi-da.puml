@@ -1,44 +1,82 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Bác sĩ" as D
-boundary "Xác nhận soi da" as UI
-control "service-ai-analysis" as AI
-database "medical_db" as DB
-D -> UI : Chọn lượt chưa xác nhận
-UI -> AI : GET lượt soi
-AI -> DB : Đọc ảnh, khung AI, kết luận
-AI --> UI : Dữ liệu lượt soi
-D -> UI : Đánh dấu từng khung, khoanh thêm, kết luận 4 nhóm
-D -> UI : Bấm Lưu
-UI -> AI : POST xác nhận
-alt Thiếu kết luận nhóm
-  AI --> UI : Không lưu được
-else Đủ
-  AI -> AI : Tính lại mức độ Hayashi
-  AI -> DB : Lưu bản hiệu chỉnh (giữ kết quả gốc)
-  AI --> UI : Đã xác nhận
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Bác sĩ" as A
+actor "Quản lý chung" as Q
+boundary "GD_XacNhanSoiDa" as GD
+control "SkinReviewController" as C
+entity "aianalyses" as T
+Q -> GD: Vào trang "Xác nhận soi da", xem lượt soi sắp quá hạn
+GD -> GD: Kiểm tra lượt soi cần giao lại (quá hạn hoặc bác sĩ vắng)
+opt Quản lý giao lượt soi cho bác sĩ khác
+  Q -> GD: Chọn bác sĩ khác, bấm "Giao"
+  GD -> C: PUT reassign(id, doctor_id)
+  activate C
+  C -> T: findById(id)
+  C -> T: save(assigned_doctor, review_due)
+  C --> GD: Báo đã giao lượt soi, tính lại hạn xác nhận
+  deactivate C
+end
+A -> GD: Vào trang "Xác nhận soi da", chọn tab "Chưa xác nhận" hoặc "Đã xác nhận"
+activate GD
+GD -> C: GET listReviews(status)
+activate C
+C -> T: find(assigned_doctor, status)
+T --> C: Trả về các lượt soi
+C --> GD: Trả về danh sách
+deactivate C
+A -> GD: Chọn lượt
+GD -> GD: Hiển thị ảnh, vùng AI khoanh, kết luận AI (và bản hiệu chỉnh trước, nếu có)
+A -> GD: Chọn Đúng / Sai loại / Không phải tổn thương, khoanh thêm nốt bỏ sót, kết luận 4 nhóm, bấm "Lưu"
+GD -> GD: Kiểm tra đủ kết luận 4 nhóm
+alt Chưa kết luận đủ 4 nhóm
+  GD -> GD: Không cho lưu, báo nhóm còn thiếu
+else Đủ kết luận
+  GD -> C: PUT saveReview(id, verdicts, added, conclusions, note)
+  activate C
+  C -> T: findById(id)
+  T --> C: Trả về lượt soi
+  C -> C: Kiểm tra lượt soi đã được xác nhận chưa
+  alt Đã xác nhận (sửa lại)
+    C -> C: Giữ bản hiệu chỉnh trước trong lịch sử
+  else Chưa xác nhận
+    C -> C: Giữ kết quả gốc của AI
+  end
+  C -> C: Tính lại mức độ theo thang Hayashi
+  C -> T: save(doctor_review)
+  C -> C: Báo thời gian thực: notify(customer)
+  C --> GD: Báo đã lưu bản hiệu chỉnh
+  deactivate C
+  GD -> GD: Hiển thị kết quả "Bác sĩ đã xem lại" cho khách
 end
 @enduml

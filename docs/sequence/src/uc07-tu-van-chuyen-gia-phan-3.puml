@@ -1,0 +1,83 @@
+@startuml
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
+skinparam sequence {
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
+}
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (3) Tư vấn qua video
+actor "Chuyên gia" as E
+boundary "GD_LichTuVanCuaToi" as GE
+actor "Khách hàng" as A
+boundary "GD_SoLichKham" as GD
+control "ConsultationController" as C
+actor "ZEGOCLOUD" as Z
+entity "Consultations" as T
+entity "PointTransactions" as P
+E -> GE: Vào trang "Lịch tư vấn của tôi", bấm "Vào phòng" (trước 15 phút)
+activate GE
+GE -> C: GET getConsultVideoToken(id)
+activate C
+C -> T: update(expert_joined_at)
+C --> GE: Trả về mã phòng và token
+deactivate C
+GE -> Z: joinRoom(roomID, token)
+A -> GD: Đến giờ hẹn, bấm "Vào phòng tư vấn"
+activate GD
+GD -> C: GET getConsultVideoToken(id)
+activate C
+C -> T: findByPk(id)
+C -> T: update(customer_joined_at)
+C --> GD: Trả về mã phòng và token (hết hạn khi phòng đóng sau 45 phút)
+deactivate C
+GD -> Z: joinRoom(roomID, token)
+E -> GE: Tư vấn, nhập nhận định, lời khuyên, sản phẩm, bấm "Gửi kết quả"
+GE -> C: PUT saveConsultResult(id, result)
+activate C
+C -> T: findByPk(id)
+C -> C: Kiểm tra thời gian tư vấn (ít nhất 5 phút) và hạn gửi kết quả
+alt Chưa đủ 5 phút hoặc quá hạn
+  C --> GE: Trả về lỗi 400: từ chối
+else Hợp lệ
+  C -> T: update(status = COMPLETED, result, completed_at)
+  C -> C: Gửi email cho khách: sendEmail(CONSULT_RESULT)
+  C --> GE: Báo đã gửi kết quả tư vấn
+end
+C -> C: Kiểm tra buổi tư vấn sau khi phòng đóng: settleFinishedConsultations()
+alt Khách không vào phòng
+  C -> T: update(status = NO_SHOW, deposit_outcome = FORFEITED)
+else Chuyên gia vắng hoặc quá 24 giờ không gửi kết quả
+  C -> T: update(status = EXPERT_ABSENT, deposit_outcome = REFUND_PENDING)
+  C -> P: points.credit(customer_id, fee + 10%) (khi trả bằng điểm)
+else Đã có kết quả
+  C -> C: Tính thù lao cho chuyên gia
+end
+deactivate C
+A -> GD: Xem kết quả, đánh giá chuyên gia
+@enduml

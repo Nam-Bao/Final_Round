@@ -1,0 +1,84 @@
+@startuml
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
+skinparam sequence {
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
+}
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (2) Thanh toán, chốt hóa đơn
+actor "Chăm sóc khách hàng" as A
+boundary "GD_ThuTienKhach" as GD
+actor "SePay" as SP
+control "AppointmentController" as C
+control "PromotionController" as PM
+control "OrderController" as OC
+entity "Invoices" as I
+entity "Transactions" as TR
+entity "BankTransactions" as B
+entity "CustomerPackages" as CP
+entity "ServiceSessions" as SS
+A -> GD: Thu tiền theo cách thanh toán đã chọn
+activate GD
+GD -> GD: Kiểm tra cách thanh toán
+alt Tiền mặt
+  A -> GD: Thu tiền mặt, bấm "Chốt hóa đơn"
+  GD -> C: PUT checkoutAppointment(id, method = CASH, confirm = true)
+  activate C
+  C -> PM: POST redeemPromotion(code)
+  C -> I: update(payment_status = PAID, payment_method = CASH)
+else Chuyển khoản
+  GD -> C: PUT checkoutAppointment(id, method = TRANSFER)
+  C -> I: update(pending_checkout)
+  C --> GD: Trả về mã VietQR nội dung HD + mã
+  SP -> C: POST sepayWebhook(content, transferAmount)
+  C -> C: Kiểm tra giao dịch: ngân hàng đã báo, đúng nội dung
+  alt Đúng mã, đủ tiền
+    C -> B: create(status = MATCHED)
+    C -> I: update(payment_status = PAID)
+  else Sai nội dung, chuyển nhiều lần hoặc ngân hàng chưa báo
+    A -> GD: Chọn giao dịch của khách hoặc xác nhận tay, nhập mã giao dịch
+    GD -> C: PUT confirmPendingTransfer(id, bank_tx_ids | manual_ref)
+    C -> B: findAll(ids)
+    C -> C: Kiểm tra tổng tiền giao dịch so với số phải thu
+    alt Tổng chưa đủ số phải thu
+      C --> GD: Trả về lỗi 400: không cho chốt
+    else Đủ tiền
+      C -> I: update(payment_status = PAID, manual_check)
+      C -> C: Ghi khoản thu "chờ đối chiếu" nếu xác nhận tay
+    end
+  end
+end
+C -> TR: create(invoice_id, amount)
+C -> CP: create(package_id)
+C -> SS: create(service_id)
+C -> OC: POST createCounterOrder(items)
+C --> GD: Báo đã chốt hóa đơn
+deactivate C
+GD -> GD: Hiện hộp in phiếu thanh toán A5
+@enduml
