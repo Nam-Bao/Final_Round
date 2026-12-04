@@ -55,6 +55,10 @@ export default function DoctorBookingPage() {
   const [allergies, setAllergies] = useState('');
   
   const [uploadedImages, setUploadedImages] = useState([]);
+  // Khám online: lượt khách tự soi da đúng ngày khám của hồ sơ đang chọn => hỏi dùng ảnh lượt soi thay vì tải ảnh
+  const [dayScans, setDayScans] = useState([]);
+  const [scanAsk, setScanAsk] = useState(null);   // lượt soi đang hỏi khách
+  const [useScan, setUseScan] = useState(null);   // lượt soi khách đồng ý dùng
 
   // Lịch sử khám & Phí
   const [isOldCustomer, setIsOldCustomer] = useState(false);
@@ -124,6 +128,23 @@ export default function DoctorBookingPage() {
     };
     fetchQuote();
   }, [selectedProfileId]);
+
+  // Lượt tự soi da của hồ sơ đang chọn trong đúng ngày khám (đổi hồ sơ / ngày / hình thức thì hỏi lại)
+  useEffect(() => {
+    setUseScan(null); setScanAsk(null); setDayScans([]);
+    if (appointmentType !== 'ONLINE' || !selectedProfileId || !date) return undefined;
+    let alive = true;
+    fetch(`/api/ai/analyses/mine?profile_id=${selectedProfileId}`, { headers: { Authorization: `Bearer ${getToken()}` } })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((d) => {
+        if (!alive) return;
+        const list = (d.data || []).filter((x) => x.source !== 'clinic' && (x.images || []).length && dayjs(x.created_at).format('YYYY-MM-DD') === date);
+        setDayScans(list);
+        if (list.length) setScanAsk(list[0]);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [appointmentType, selectedProfileId, date]);
 
   // 2. LẤY GIỜ TRỐNG THEO BÁC SĨ VÀ NGÀY
   useEffect(() => {
@@ -216,7 +237,7 @@ export default function DoctorBookingPage() {
     if (!slot) return alert('Vui lòng chọn Giờ khám!');
     if (!dayjs(`${date} ${slot}`).isAfter(dayjs())) return alert('Giờ khám đã qua, vui lòng chọn ngày giờ khác!');
     if (appointmentType === 'ONLINE' && !skinCondition.trim()) return alert('Vui lòng điền tình trạng da hiện tại!');
-    if (appointmentType === 'ONLINE' && !uploadedImages.length) return alert('Khám online cần ít nhất 1 ảnh tình trạng da để bác sĩ xem trước!');
+    if (appointmentType === 'ONLINE' && !useScan && !uploadedImages.length) return alert('Khám online cần ít nhất 1 ảnh tình trạng da để bác sĩ xem trước!');
     if (uploadingSlot) return alert('Ảnh đang được tải lên, vui lòng đợi');
 
     let finalSymptoms = '';
@@ -233,7 +254,8 @@ export default function DoctorBookingPage() {
         appointment_date: date,
         appointment_time: `${slot}:00`,
         symptoms: finalSymptoms, 
-        pre_exam_images: appointmentType === 'ONLINE' ? uploadedImages : [], // khám trực tiếp: CSKH chụp tại quầy
+        pre_exam_images: appointmentType === 'ONLINE' && !useScan ? uploadedImages : [], // khám trực tiếp: CSKH chụp tại quầy
+        ...(appointmentType === 'ONLINE' && useScan ? { scan_id: useScan.id } : {}), // dùng ảnh lượt tự soi da đúng ngày khám (server tự lấy ảnh)
         pre_notes: `[ONLINE] ${isOldCustomer ? 'Khách cũ' : 'Khách mới'}`,
         use_points: canPayWithPoints && usePoints,
       };
@@ -368,6 +390,21 @@ export default function DoctorBookingPage() {
                 Bác sĩ không gặp trực tiếp nên cần ảnh để xem trước buổi khám online. Tải ít nhất 1 ảnh, nên đủ 3 góc Chính diện / Má trái / Má phải.
                 Chụp nơi đủ sáng, không trang điểm. Tối đa {MAX_PHOTOS} ảnh.
               </p>
+              {useScan ? (
+                <div className="space-y-2">
+                  <div className="alert alert-success text-sm py-2">
+                    <span>Đang dùng ảnh lượt soi da AI lúc <b>{dayjs(useScan.created_at).format('HH:mm DD/MM/YYYY')}</b> để đính vào hồ sơ khám. Bạn chỉ cần điền thông tin bên dưới.</span>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    {useScan.images.map((im) => <img key={im.url} src={im.url} alt="Ảnh soi da" className="w-24 h-24 rounded-lg object-cover border border-primary" />)}
+                  </div>
+                  <button type="button" className="btn btn-xs btn-ghost text-error" onClick={() => setUseScan(null)}>Không dùng, tôi tự tải ảnh</button>
+                </div>
+              ) : (
+              <>
+              {dayScans.length > 0 && (
+                <button type="button" className="btn btn-xs btn-outline btn-primary mb-3 self-start w-fit" onClick={() => setScanAsk(dayScans[0])}>Dùng ảnh lượt soi da hôm {dayjs(date).format('DD/MM')}</button>
+              )}
               <div className="flex flex-wrap gap-3">
                 {PHOTO_SLOTS.map(([angle, label]) => {
                   const img = uploadedImages.find((x) => x.angle === angle);
@@ -398,6 +435,8 @@ export default function DoctorBookingPage() {
                   </div>
                 )}
               </div>
+              </>
+              )}
               <p className="text-xs opacity-60 mt-3">
                 Ảnh chỉ nhân sự phụ trách (bác sĩ, tư vấn viên) xem được và được lưu theo hồ sơ khám. Muốn AI sàng lọc da, hãy dùng <Link to="/sang-loc-da" className="link link-primary">Sàng lọc AI</Link>.
               </p>
@@ -582,6 +621,26 @@ export default function DoctorBookingPage() {
               {status === 'PAYMENT_PROCESSING' ? <span className="loading loading-spinner"></span> : 'Xác nhận Đặt lịch'}
             </button>
           </div>
+        </div>
+      )}
+
+      {scanAsk && (
+        <div className="modal modal-open" role="dialog">
+          <div className="modal-box max-w-md">
+            <h3 className="font-bold text-lg flex items-center gap-2"><ScanLine className="w-5 h-5 text-primary" /> Dùng ảnh soi da của bạn?</h3>
+            <p className="py-3 text-sm">
+              Hồ sơ này đã soi da bằng AI lúc <b>{dayjs(scanAsk.created_at).format('HH:mm')}</b> ngày <b>{dayjs(scanAsk.created_at).format('DD/MM/YYYY')}</b>.
+              Bạn có muốn đính ảnh lượt soi này vào hồ sơ khám để bác sĩ xem trước không? Khi đó bạn không cần tải ảnh nữa, chỉ cần điền thêm thông tin.
+            </p>
+            <div className="flex flex-wrap gap-2 mb-2">
+              {(scanAsk.images || []).map((im) => <img key={im.url} src={im.url} alt="Ảnh soi da" className="w-20 h-20 rounded-lg object-cover border" />)}
+            </div>
+            <div className="modal-action">
+              <button type="button" className="btn btn-ghost" onClick={() => setScanAsk(null)}>Không, tôi tự tải ảnh</button>
+              <button type="button" className="btn btn-primary" onClick={() => { setUseScan(scanAsk); setScanAsk(null); }}>Dùng ảnh soi da</button>
+            </div>
+          </div>
+          <div className="modal-backdrop" onClick={() => setScanAsk(null)} />
         </div>
       )}
 

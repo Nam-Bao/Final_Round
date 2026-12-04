@@ -387,8 +387,9 @@ function ClinicPhotos({ appointment, scans, onScanned }) {
   const [busy, setBusy] = useState(false);
   const meta = appointment.pre_exam_image_meta || {};
   const imgs = (appointment.pre_exam_images || []).map((url) => ({ url, ...(meta[url] || { source: 'counter' }) }));
-  const counter = imgs.filter((x) => !['customer', 'chat'].includes(x.source));
+  const counter = imgs.filter((x) => !['customer', 'chat', 'ai_self'].includes(x.source));
   const customer = imgs.filter((x) => ['customer', 'chat'].includes(x.source)); // khách tự tải khi đặt lịch / gửi qua chat CSKH (không quét AI)
+  const selfScan = imgs.filter((x) => x.source === 'ai_self'); // ảnh lượt khách tự soi da đúng ngày khám (kết quả AI xem ở tab Soi da AI)
   if (!imgs.length) return null;
   const clinicScan = scans.find((s) => s.source === 'clinic' && String(s.appointment_id) === String(appointment.id));
   const consent = appointment.ai_consent?.accepted === true;
@@ -437,6 +438,12 @@ function ClinicPhotos({ appointment, scans, onScanned }) {
         <div>
           <b className="block mb-2">Ảnh khách gửi (tải khi đặt lịch / gửi qua chat CSKH)</b>
           {thumbs(customer)}
+        </div>
+      )}
+      {selfScan.length > 0 && (
+        <div>
+          <b className="block mb-2">Ảnh lượt khách tự soi da AI ({dayjs(selfScan[0].at).format('HH:mm DD/MM')})</b>
+          {thumbs(selfScan)}
         </div>
       )}
     </div>

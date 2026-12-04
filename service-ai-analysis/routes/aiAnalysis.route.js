@@ -42,6 +42,7 @@ router.post('/analyses/mine/seen', verifyToken, authorizeRoles('CUSTOMER'), queu
 router.delete('/analyses/:id', verifyToken, authorizeRoles('CUSTOMER'), queue.deleteMine);
 // Sàng lọc AI ảnh CSKH chụp tại phòng khám (booking gọi bằng token hệ thống) + bác sĩ ghi nhận khách đồng ý dùng ảnh cải thiện AI
 router.post('/analyses/clinic', systemOnly, clinic.scanClinic);
+router.get('/analyses/internal/self-scans', systemOnly, clinic.selfScansOfDay); // booking: lượt khách tự soi đúng ngày khám
 router.put('/analyses/:id/training-consent', verifyToken, authorizeRoles('DOCTOR', 'GEN_MANAGER', 'ADMIN'), clinic.recordTrainingConsent);
 // Ảnh gốc khuôn mặt nhân viên + xác thực ảnh chấm công (booking gọi /faces/verify bằng token hệ thống)
 const faceStaff = authorizeRoles('DOCTOR', 'CONSULTANT', 'SALES', 'TECHNICIAN');

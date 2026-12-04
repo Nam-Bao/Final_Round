@@ -25,18 +25,19 @@ const normalize = (list, max) => {
 };
 
 const metaOf = (apt) => apt.pre_exam_image_meta || {};
-// Ảnh khách tự tải khi đặt lịch online
-const setCustomerImages = (apt, list) => {
+// Ảnh khách tự tải khi đặt lịch online; source 'ai_self' = ảnh lấy từ lượt khách tự soi da (kèm analysis_id)
+const setCustomerImages = (apt, list, { source = 'customer', analysisId = null, at = null } = {}) => {
   const imgs = normalize(list, MAX_CUSTOMER_IMAGES);
-  const at = new Date().toISOString();
+  const when = at || new Date().toISOString();
   apt.pre_exam_images = imgs.map((x) => x.url);
-  apt.pre_exam_image_meta = Object.fromEntries(imgs.map((x) => [x.url, { source: 'customer', angle: x.angle, at }]));
+  apt.pre_exam_image_meta = Object.fromEntries(imgs.map((x) => [x.url, { source, angle: x.angle, at: when, ...(analysisId ? { analysis_id: analysisId } : {}) }]));
 };
 // Ảnh CSKH chụp tại quầy: thay bộ ảnh tại quầy, GIỮ ảnh khách đã tự tải
 const setCounterImages = (apt, list, staffId) => {
   const imgs = normalize(list, MAX_COUNTER_IMAGES);
   const old = metaOf(apt);
-  const customer = (apt.pre_exam_images || []).filter((u) => ['customer', 'chat'].includes(old[u]?.source)); // giữ ảnh khách tự tải / gửi qua chat
+  // giữ ảnh khách tự tải / gửi qua chat / ảnh lượt tự soi đã đính; ảnh CSKH chụp mới được thêm vào hồ sơ cùng các ảnh đó
+  const customer = (apt.pre_exam_images || []).filter((u) => ['customer', 'chat', 'ai_self'].includes(old[u]?.source));
   const at = new Date().toISOString();
   const meta = Object.fromEntries(customer.map((u) => [u, old[u]]));
   imgs.filter((x) => !meta[x.url]).forEach((x) => { meta[x.url] = { source: 'counter', angle: x.angle, at: old[x.url]?.at || at, by: staffId }; });
@@ -91,4 +92,30 @@ const scanInBackground = (apt) => {
   requestScan(apt).catch((e) => console.warn('Quét AI ảnh tại quầy chưa được:', e.response?.data?.message || e.message));
 };
 
-module.exports = { normalize, setCustomerImages, setCounterImages, addChatImages, isChatImage, counterImages, scanImages, requestScan, scanInBackground, isImageUrl };
+// ===== Ảnh lượt khách tự soi da (service AI) =====
+const sysToken = () => jwt.sign({ sys: true }, process.env.JWT_SECRET, { expiresIn: '2m' });
+// Lượt tự soi của hồ sơ trong đúng ngày (giờ VN), mới nhất trước: [{ id, created_at, images: [{ url, angle }] }]
+const selfScansOfDay = async ({ customerId, profileId, date }) => {
+  const res = await axios.get(`${GATEWAY()}/api/ai/analyses/internal/self-scans`, {
+    params: { customer_id: customerId, profile_id: profileId, date }, headers: { Authorization: `Bearer ${sysToken()}` }, timeout: 8000,
+  });
+  return res.data.data || [];
+};
+const hasAiSelf = (apt) => Object.values(metaOf(apt)).some((m) => m?.source === 'ai_self');
+// Khám trực tiếp: khách đến mà CSKH không chụp ảnh mới => đính ảnh lượt khách tự soi đúng ngày khám vào hồ sơ khám.
+// Trả về true nếu có đính (người gọi tự lưu apt).
+const attachSelfScanIfNoPhotos = async (apt) => {
+  if (counterImages(apt).length || hasAiSelf(apt)) return false;
+  const [scan] = await selfScansOfDay({ customerId: apt.customer_id, profileId: apt.patient_profile_id, date: apt.appointment_date });
+  if (!scan) return false;
+  const imgs = normalize(scan.images, 3).filter((x) => !(apt.pre_exam_images || []).includes(x.url));
+  if (!imgs.length) return false;
+  const at = new Date(scan.created_at).toISOString();
+  apt.pre_exam_images = [...(apt.pre_exam_images || []), ...imgs.map((x) => x.url)];
+  apt.pre_exam_image_meta = { ...metaOf(apt), ...Object.fromEntries(imgs.map((x) => [x.url, { source: 'ai_self', angle: x.angle, at, analysis_id: scan.id }])) };
+  apt.changed('pre_exam_images', true);
+  apt.changed('pre_exam_image_meta', true);
+  return true;
+};
+
+module.exports = { normalize, setCustomerImages, setCounterImages, addChatImages, isChatImage, counterImages, scanImages, requestScan, scanInBackground, isImageUrl, selfScansOfDay, attachSelfScanIfNoPhotos };

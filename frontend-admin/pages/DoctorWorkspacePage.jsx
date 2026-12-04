@@ -343,7 +343,7 @@ export default function DoctorWorkspacePage() {
                  return (
                    <div key={i} className="text-center">
                      <Image src={url} width={80} height={80} className="rounded-lg object-cover border shadow-sm" />
-                     <div className="text-[11px] text-gray-500">{m?.source === 'customer' ? 'Khách tự tải' : m?.source === 'chat' ? 'Khách gửi qua chat' : 'CSKH chụp'}{m?.angle ? ` · ${{ front: 'Chính diện', left: 'Má trái', right: 'Má phải' }[m.angle]}` : ''}</div>
+                     <div className="text-[11px] text-gray-500">{m?.source === 'customer' ? 'Khách tự tải' : m?.source === 'chat' ? 'Khách gửi qua chat' : m?.source === 'ai_self' ? 'Khách tự soi AI' : 'CSKH chụp'}{m?.angle ? ` · ${{ front: 'Chính diện', left: 'Má trái', right: 'Má phải' }[m.angle]}` : ''}</div>
                    </div>
                  );
                })}</Space></Image.PreviewGroup>
