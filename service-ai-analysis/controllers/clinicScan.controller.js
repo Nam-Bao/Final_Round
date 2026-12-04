@@ -95,3 +95,26 @@ exports.recordTrainingConsent = async (req, res) => {
     res.status(200).json({ success: true, message: req.body.answer === 'YES' ? 'Đã ghi nhận khách đồng ý dùng ảnh để cải thiện AI' : 'Đã ghi nhận khách không đồng ý', data: { consent: a.consent, training: a.training } });
   } catch (e) { res.status(500).json({ success: false, message: 'Lỗi server', error: e.message }); }
 };
+
+// [HỆ THỐNG] GET /analyses/internal/self-scans?customer_id=&profile_id=&date=YYYY-MM-DD
+// Lượt khách tự soi trên web của 1 hồ sơ trong đúng 1 ngày (giờ Việt Nam), mới nhất trước.
+// Booking dùng: khám online chọn ảnh lượt soi thay vì tải ảnh; khám trực tiếp không chụp ảnh mới thì đính ảnh lượt soi đúng ngày khám.
+exports.selfScansOfDay = async (req, res) => {
+  try {
+    const { customer_id, profile_id, date } = req.query;
+    if (!customer_id || !isUuid(profile_id) || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return bad(res, 400, 'Thiếu khách, hồ sơ hoặc ngày hợp lệ');
+    const from = new Date(`${date}T00:00:00+07:00`);
+    const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
+    const rows = await AiAnalysis.find({
+      customer_id: String(customer_id), patient_profile_id: String(profile_id), source: { $ne: 'clinic' }, status: 'success',
+      image_url: { $exists: true, $ne: null }, createdAt: { $gte: from, $lt: to },
+    }).sort({ createdAt: -1 }).limit(10).lean();
+    res.status(200).json({
+      success: true,
+      data: rows.map((a) => ({
+        id: String(a._id), created_at: a.createdAt,
+        images: (a.images?.length ? a.images : [{ url: a.image_url, angle: 'front' }]).filter((im) => im?.url).map((im) => ({ url: im.url, angle: im.angle || null })),
+      })).filter((x) => x.images.length),
+    });
+  } catch (e) { res.status(500).json({ success: false, message: 'Không lấy được lượt soi da', error: e.message }); }
+};

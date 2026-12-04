@@ -229,6 +229,10 @@ const startExam = async (req, res) => {
       const busy = await Appointment.count({ where: { doctor_id: req.user.id, appointment_date: apt.appointment_date, status: 'IN_PROGRESS' }, transaction: t });
       if (busy) throw new WalkInError('Bạn đang khám một khách khác, hãy hoàn tất hoặc trả khách đó về hàng chờ trước', 409);
       await apt.update({ status: 'IN_PROGRESS', exam_started_at: new Date() }, { transaction: t });
+      // Khám trực tiếp: khách soi da trong lúc chờ mà tại quầy không chụp ảnh => đính ảnh lượt soi đúng ngày khám
+      if (!isOnlineAppointment(apt)) {
+        t.afterCommit(async () => { try { if (await clinicScan.attachSelfScanIfNoPhotos(apt)) await apt.save(); } catch (e) { console.warn('Đính ảnh lượt soi da:', e.message); } });
+      }
     });
     res.status(200).json({ message: 'Đã bắt đầu khám' });
   } catch (error) { walkInFail(res, error); }
@@ -403,7 +407,18 @@ const createAppointment = async (req, res) => {
     // Ảnh da khách tự tải: chỉ cho khám online (bác sĩ không gặp trực tiếp) và BẮT BUỘC khi khách tự đặt;
     // khám trực tiếp thì CSKH chụp tại quầy nên không nhận ảnh lúc đặt lịch
     const online = isOnlineAppointment({ pre_notes });
-    const customerImages = online ? clinicScan.normalize(pre_exam_images, 5) : [];
+    let customerImages = online ? clinicScan.normalize(pre_exam_images, 5) : [];
+    // Khám online: khách có lượt tự soi da đúng ngày khám thì được dùng ảnh lượt soi đó thay vì tải ảnh (server tự lấy ảnh từ service AI)
+    let imageSource = { source: 'customer' };
+    if (online && req.body.scan_id) {
+      let scans = [];
+      try { scans = await clinicScan.selfScansOfDay({ customerId: customer_id, profileId: patient_profile_id, date: appointment_date }); }
+      catch (err) { return res.status(503).json({ message: 'Không lấy được ảnh lượt soi da, vui lòng thử lại hoặc tải ảnh' }); }
+      const scan = scans.find((x) => x.id === String(req.body.scan_id));
+      if (!scan) return res.status(400).json({ code: 'SCAN_NOT_FOUND', message: 'Lượt soi da không thuộc hồ sơ này hoặc không cùng ngày khám, vui lòng tải ảnh' });
+      customerImages = clinicScan.normalize(scan.images, 3);
+      imageSource = { source: 'ai_self', analysisId: scan.id, at: new Date(scan.created_at).toISOString() };
+    }
     if (online && req.user.role === 'CUSTOMER' && !customerImages.length) {
       return res.status(400).json({ code: 'PHOTOS_REQUIRED', message: 'Khám online cần ít nhất 1 ảnh tình trạng da để bác sĩ xem trước' });
     }
@@ -446,7 +461,7 @@ const createAppointment = async (req, res) => {
         pre_notes: finalPreNotes,
         status: req.user.role === 'CUSTOMER' ? 'PENDING_PAYMENT' : 'PENDING',
         // Ảnh da khách tự tải khi đặt lịch online (chỉ ảnh Cloudinary của hệ thống, tối đa 5) => pre_exam_images + pre_exam_image_meta
-        ...(() => { const o = {}; clinicScan.setCustomerImages(o, customerImages); return o; })(),
+        ...(() => { const o = {}; clinicScan.setCustomerImages(o, customerImages, imageSource); return o; })(),
       }, { transaction: t });
 
       // Gắn 1 khoản cọc tư vấn chuyên gia (nếu có) vào lịch khám này; khách cũ được miễn phí khám nên không cần
@@ -707,7 +722,10 @@ const preCheckAppointment = async (req, res) => {
     const { isScreenedForVisit, SCREENING_REQUIRED } = require('./safety.controller');
     if (!(await isScreenedForVisit(apt.patient_profile_id))) return res.status(409).json({ code: 'NOT_SCREENED', message: SCREENING_REQUIRED });
 
+    const online = isOnlineAppointment(apt); // xét trước khi applyPreCheck ghi đè pre_notes
     applyPreCheck(apt, req.body, req.user.id);
+    // Khám trực tiếp, CSKH không chụp ảnh mới => đính ảnh lượt khách tự soi đúng ngày khám (lỗi lấy ảnh thì bỏ qua, không chặn đón khách)
+    if (!online) await clinicScan.attachSelfScanIfNoPhotos(apt).catch((e) => console.warn('Đính ảnh lượt soi da:', e.message));
     await apt.save();
     clinicScan.scanInBackground(apt); // có đồng ý + ảnh tại quầy => AI quét sẵn cho bác sĩ
 
@@ -730,6 +748,20 @@ const getCustomerUpcoming = async (req, res) => {
       })),
     });
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+};
+
+// [HỆ THỐNG] POST /appointments/internal/images-in-use { urls } — ảnh nào đang nằm trong hồ sơ khám (pre_exam_images).
+// Service AI hỏi trước khi xoá ảnh của lượt khách tự soi (khách xoá / hết hạn lưu): ảnh đã đính vào hồ sơ khám thì giữ lại.
+const imagesInUse = async (req, res) => {
+  try {
+    const urls = [...new Set((Array.isArray(req.body?.urls) ? req.body.urls : []).map(String))].slice(0, 50);
+    if (!urls.length) return res.status(200).json({ data: [] });
+    const rows = await sequelize.query(
+      `SELECT DISTINCT u FROM "Appointments", jsonb_array_elements_text(COALESCE(pre_exam_images, '[]'::jsonb)) AS u WHERE u IN (:urls)`,
+      { replacements: { urls }, type: sequelize.QueryTypes.SELECT },
+    );
+    res.status(200).json({ data: rows.map((r) => r.u) });
+  } catch (error) { res.status(500).json({ message: 'Không kiểm tra được ảnh hồ sơ khám', error: error.message }); }
 };
 
 // [CSKH] PUT /appointments/:id/attach-images { customer_id, urls } — đính ảnh khách gửi qua chat vào hồ sơ khám (bác sĩ xem trước khi khám)
@@ -1304,7 +1336,11 @@ const inviteWalkIn = async (req, res) => {
       apt.doctor_id = doctor_id;
       apt.appointment_time = dayjs().format('HH:mm:ss');
       await apt.save({ transaction: t });
-      t.afterCommit(() => clinicScan.scanInBackground(apt)); // có đồng ý + ảnh tại quầy => AI quét sẵn cho bác sĩ
+      t.afterCommit(async () => {
+        // Không chụp ảnh mới tại quầy => đính ảnh lượt khách tự soi hôm nay
+        try { if (await clinicScan.attachSelfScanIfNoPhotos(apt)) await apt.save(); } catch (e) { console.warn('Đính ảnh lượt soi da:', e.message); }
+        clinicScan.scanInBackground(apt); // có đồng ý + ảnh tại quầy => AI quét sẵn cho bác sĩ
+      });
     });
     res.status(200).json({ message: 'Đã mời khách vào phòng khám' });
   } catch (error) { walkInFail(res, error); }
@@ -1655,6 +1691,7 @@ const getAppointmentsByPatient = async (req, res) => {
 };
 
 module.exports = {
+  imagesInUse,
   startExam,
   returnToQueue,
   getDoctorBoard,

@@ -27,15 +27,27 @@ const notify = (...topics) => {
   if (!timer) timer = setTimeout(flush, 300);
 };
 
-const HOOKS = ['afterCreate', 'afterUpdate', 'afterDestroy', 'afterBulkCreate', 'afterBulkUpdate', 'afterBulkDestroy', 'afterUpsert', 'afterSave'];
+// Sửa / xóa hàng loạt (Model.update / Model.destroy theo điều kiện): chỉ báo khi thật sự có dòng bị đổi.
+// Hook afterBulkUpdate / afterBulkDestroy chạy cả khi 0 dòng => các API GET có bước "dọn lịch quá hạn" sẽ báo đổi liên tục,
+// trang đang mở nhận báo lại gọi GET => vòng lặp tải lại không dừng.
+const HOOKS = ['afterCreate', 'afterUpdate', 'afterDestroy', 'afterBulkCreate', 'afterUpsert', 'afterSave'];
+const later = (options, topics) => {
+  const t = options?.transaction;
+  if (t && typeof t.afterCommit === 'function') t.afterCommit(() => notify(topics));
+  else notify(topics);
+};
 const watch = (model, ...topics) => {
   for (const hook of HOOKS) {
-    model.addHook(hook, (...args) => {
-      const options = args[args.length - 1] || {};
-      const t = options.transaction;
-      if (t && typeof t.afterCommit === 'function') t.afterCommit(() => notify(topics));
-      else notify(topics);
-    });
+    model.addHook(hook, (...args) => later(args[args.length - 1] || {}, topics));
+  }
+  for (const fn of ['update', 'destroy']) {
+    const orig = model[fn];
+    model[fn] = async function bulk(...args) {
+      const result = await orig.apply(this, args);
+      const count = Array.isArray(result) ? result[0] : result;
+      if (Number(count) > 0) later(args[fn === 'update' ? 1 : 0], topics);
+      return result;
+    };
   }
 };
 

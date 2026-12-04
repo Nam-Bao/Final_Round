@@ -3,6 +3,7 @@ const router = express.Router();
 
 const { verifyToken, authorizeRoles } = require('../middlewares/auth.middleware.js');
 const { verifySepay } = require('../middlewares/webhook.middleware.js');
+const { systemOnly } = require('../controllers/points.controller');
 
 const { 
   getMyTodayAppointments,
@@ -113,6 +114,8 @@ router.put('/:id/return-to-queue', verifyToken, authorizeRoles('DOCTOR'), return
 router.put('/:id/finish-exam', verifyToken, authorizeRoles('DOCTOR', 'GEN_MANAGER'), finishExam);
 router.put('/:id/refund-deposit', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), confirmDepositRefund);
 router.put('/:id/cancel', verifyToken, authorizeRoles('CUSTOMER','CONSULTANT', 'GEN_MANAGER', 'ADMIN'), cancelAppointment);
+// Hệ thống (service AI): ảnh nào đang nằm trong hồ sơ khám, để không xoá khi khách xoá lượt soi
+router.post('/internal/images-in-use', systemOnly, require('../controllers/appointment.controller').imagesInUse);
 router.put('/:id', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN', 'DOCTOR'), updateAppointment);
 router.put('/:id/checkout', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), checkoutAppointment);
 // Thu chuyển khoản sau khám: bỏ bill chờ / chốt theo giao dịch ngân hàng hoặc xác nhận tay (quản lý đối chiếu)
