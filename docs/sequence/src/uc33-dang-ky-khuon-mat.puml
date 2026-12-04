@@ -1,45 +1,83 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Nhân viên" as U
-actor "Quản lý chung" as M
-boundary "Chấm công" as UI
-control "service-media" as MD
-control "service-ai-analysis" as AI
-database "medical_db" as DB
-U -> UI : Đồng ý, chụp 3 ảnh
-UI -> MD : Tải ảnh (riêng tư)
-UI -> AI : POST /faces/enroll
-AI -> AI : Đúng 1 khuôn mặt đủ lớn, 3 ảnh cùng người
-alt Ảnh không đạt
-  AI --> UI : Báo lỗi từng ảnh
-else Đạt
-  AI -> DB : Lưu vector 128 chiều, chờ duyệt
-  AI --> M : Thông báo
-  M -> UI : Xem ảnh, duyệt / yêu cầu chụp lại
-  UI -> AI : POST duyệt
-  AI -> DB : Ghi kết quả duyệt
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Nhân viên" as A
+actor "Quản lý chung" as Q
+boundary "GD_ChamCong" as GD
+boundary "GD_ChamCongNhanVien" as GQ
+control "FaceController" as C
+entity "stafffaces" as F
+A -> GD: Vào trang "Chấm công", bấm "Đăng ký khuôn mặt", tick đồng ý, chụp 3 ảnh
+activate GD
+GD -> C: POST enroll(photos, consent)
+activate C
+C -> C: Lưu ảnh ở chế độ riêng tư
+C -> C: Kiểm tra mỗi ảnh có đúng một khuôn mặt đủ lớn
+alt Không thấy mặt, nhiều khuôn mặt hoặc mặt quá nhỏ
+  C --> GD: Trả về lỗi 400: báo lỗi từng ảnh, chụp lại
+else Ảnh hợp lệ
+  C -> C: Kiểm tra 3 ảnh cùng một người
+  alt Không cùng một người
+    C --> GD: Trả về lỗi 400: từ chối, chụp lại
+  else Cùng một người
+    C -> C: Tạo vector 128 chiều
+    C -> F: findOne(user_id)
+    C -> F: save(descriptor, status = PENDING)
+    C -> C: Báo quản lý: notify(manager)
+    C --> GD: Báo "Chờ quản lý duyệt"
+  end
+end
+deactivate C
+Q -> GQ: Vào trang "Chấm công nhân viên", xem 3 ảnh, chọn "Duyệt" hoặc "Yêu cầu chụp lại"
+activate GQ
+GQ -> C: POST review(user_id, decision)
+activate C
+C -> F: findOne(user_id)
+C -> C: Kiểm tra quyết định của quản lý
+alt Yêu cầu chụp lại
+  C -> F: save(status = RETAKE)
+  C -> C: Báo nhân viên chụp lại 3 ảnh: notify(employee)
+else Duyệt
+  C -> F: save(status = APPROVED)
+end
+C --> GQ: Báo đã ghi kết quả
+deactivate C
+deactivate GQ
+A -> GD: Bấm rút đồng ý xử lý dữ liệu khuôn mặt (nếu muốn)
+GD -> GD: Kiểm tra nhân viên có rút đồng ý
+opt Rút đồng ý
+  GD -> C: DELETE revokeMine()
+  C -> F: deleteOne(user_id)
+  C --> GD: Báo đã xóa ảnh và vector khuôn mặt
 end
 @enduml

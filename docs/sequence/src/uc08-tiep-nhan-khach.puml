@@ -1,48 +1,106 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "CSKH" as U
-boundary "Không gian tư vấn" as UI
-control "service-booking" as BK
-control "service-identity" as ID
-database "booking_db" as DB
-actor "Bác sĩ" as D
-U -> UI : Chọn khách đặt hôm nay / nhập SĐT khách đến thẳng
-alt Khách đến thẳng
-  UI -> ID : Tìm hoặc tạo hồ sơ theo SĐT
-  UI -> BK : Tạo lịch tại quầy, hóa đơn ghi phí khám
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Chăm sóc khách hàng" as A
+boundary "GD_KhongGianTuVan" as GD
+control "AppointmentController" as C
+control "SafetyController" as SC
+entity "Appointments" as T
+entity "Invoices" as I
+entity "PatientSafeties" as PS
+A -> GD: Vào trang "Không gian tư vấn"
+activate GD
+GD -> C: GET getConsultantQueues()
+activate C
+C -> T: findAll(appointment_date = hôm nay)
+T --> C: Trả về khách đặt hôm nay và hàng chờ
+C --> GD: Trả về danh sách
+deactivate C
+GD -> GD: Kiểm tra khách có lịch hẹn hôm nay
+opt Khách đến thẳng
+  A -> GD: Nhập số điện thoại, tạo hồ sơ
+  GD -> C: POST createWalkIn(phone, profile)
+  activate C
+  C -> T: create(source = WALK_IN)
+  C -> I: create(exam_fee)
+  C --> GD: Trả về lịch tại quầy vừa tạo
+  deactivate C
 end
-U -> UI : Hỏi sàng lọc, bấm "Xác nhận đã hỏi khách"
-UI -> BK : Lưu sàng lọc an toàn, lý do khám, ảnh da
-BK -> DB : Ghi sàng lọc
-BK --> UI : Mở khóa nút chuyển khách, tình trạng bác sĩ
-U -> UI : Chọn bác sĩ, mời vào phòng
-alt Bác sĩ đang khám hoặc sắp hết ca
-  UI --> U : Cảnh báo, yêu cầu xác nhận
+A -> GD: Chọn khách
+GD -> SC: GET getPatientSafety(profile_id)
+activate SC
+SC -> PS: findByPk(profile_id)
+PS --> SC: Trả về kết quả sàng lọc an toàn
+SC --> GD: Trả về dữ liệu sàng lọc
+deactivate SC
+GD -> GD: Hiển thị hồ sơ, lịch hẹn, khung sàng lọc
+A -> GD: Hỏi câu sàng lọc, bấm "Xác nhận đã hỏi khách", nhập biểu mẫu, chụp ảnh da
+GD -> GD: Kiểm tra đã xác nhận sàng lọc
+alt Chưa xác nhận sàng lọc
+  GD -> GD: Khóa nút chuyển khách
+else Đã xác nhận
+  GD -> SC: PUT savePatientSafety(profile_id, answers)
+  activate SC
+  SC -> PS: upsert(profile_id, answers, confirmed_by)
+  SC --> GD: Báo đã lưu sàng lọc
+  deactivate SC
+  GD -> GD: Mở khóa nút chuyển hồ sơ
 end
-UI -> BK : Đưa vào hàng chờ
-BK -> DB : Cập nhật trạng thái chờ khám
-BK --> D : Thông báo thời gian thực (Socket.IO)
+A -> GD: Chọn bác sĩ
+GD -> C: GET getDoctorBoard()
+activate C
+C --> GD: Trả về tình trạng các bác sĩ (đang khám, sắp hết ca)
+deactivate C
+GD -> GD: Kiểm tra tình trạng bác sĩ được chọn
+opt Bác sĩ đang khám hoặc sắp hết ca
+  GD -> GD: Hiện cảnh báo
+  A -> GD: Xác nhận vẫn chuyển
+end
+A -> GD: Bấm chuyển hồ sơ
+GD -> C: PUT preCheckAppointment(id, doctor_id, pre_exam_images)
+activate C
+C -> T: findByPk(id)
+C -> T: update(status = WAITING, queued_at)
+C -> C: Báo thời gian thực: notify(doctor, "appointments")
+C --> GD: Báo khách đã vào hàng chờ bác sĩ
+deactivate C
+A -> GD: Ghi nhận tình trạng khách đang chờ
+GD -> GD: Kiểm tra khách còn ở hàng chờ
+opt Khách rời đi
+  GD -> C: PUT markNoShow(id)
+  activate C
+  C -> T: update(status = NO_SHOW)
+  C --> GD: Báo đã xóa khách khỏi danh sách chờ, không phát sinh phí
+  deactivate C
+end
 @enduml

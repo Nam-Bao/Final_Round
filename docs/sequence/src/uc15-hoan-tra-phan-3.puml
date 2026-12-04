@@ -1,0 +1,68 @@
+@startuml
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 330
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
+skinparam sequence {
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
+}
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (3) Đổi hàng hoặc hoàn tiền
+actor "NV bán hàng" as B
+actor "CSKH" as K
+boundary "GD_HoanTraHang" as GD
+control "ReturnController" as C
+entity "Orders" as O
+entity "OrderReturns" as R
+B -> GD: Chọn đổi hàng hoặc hoàn tiền cho hàng đạt
+activate GD
+GD -> GD: Kiểm tra lựa chọn của nhân viên: đổi hàng hay hoàn tiền
+alt Đổi hàng
+  GD -> C: PUT exchangeReturn(id)
+  activate C
+  C -> O: create(total = 0)
+  C -> C: Cộng chênh lệch thành điểm nếu đổi sang sản phẩm rẻ hơn
+  C --> GD: Báo đã tạo đơn đổi
+  deactivate C
+else Hoàn tiền
+  GD -> C: PUT requestRefund(id)
+  activate C
+  C -> R: update(status = REFUND_PENDING)
+  K -> GD: Chuyển khoản, nhập mã giao dịch
+  GD -> C: PUT refundReturn(id, refund_ref)
+  C -> C: Kiểm tra mã giao dịch hoàn tiền
+  alt Mã dưới 4 ký tự
+    C --> GD: Trả về lỗi 400: không lưu
+  else Mã từ 4 ký tự
+    C -> R: update(status = REFUNDED, refund_ref)
+    C -> C: Ghi khoản hoàn vào đối soát: recordClaim()
+    C -> C: Gửi email cho khách: sendEmail(RETURN_REFUNDED)
+    C --> GD: Báo đã hoàn tiền
+  end
+  deactivate C
+end
+@enduml

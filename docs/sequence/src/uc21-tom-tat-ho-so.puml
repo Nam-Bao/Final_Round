@@ -1,51 +1,77 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 330
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Bác sĩ" as D
-boundary "Sổ y bạ" as UI
-control "service-ai-analysis" as AI
-control "service-booking\n/ identity" as SV
-actor "Gemini" as GM <<hệ thống ngoài>>
-database "medical_db" as DB
-D -> UI : Bấm Tóm tắt hồ sơ
-UI -> AI : POST /patient-summary
-AI -> SV : Kiểm tra đồng ý, lấy hồ sơ khám
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Bác sĩ" as A
+boundary "GD_SoYBa" as GD
+control "ChatbotController" as C
+control "SafetyController" as SC
+control "AppointmentController" as AP
+actor "Gemini" as GM
+entity "PatientSafeties" as PS
+entity "patientsummaries" as T
+A -> GD: Vào trang "Không gian khám bệnh", mở "Sổ y bạ" của khách
+activate GD
+GD -> SC: GET getPatientSafety(profile_id)
+SC -> PS: findByPk(profile_id)
+SC --> GD: Trả về sàng lọc kèm đồng ý AI tóm tắt
+GD -> GD: Kiểm tra khách đã đồng ý cho AI tóm tắt
 alt Chưa đồng ý
-  AI --> UI : Nút bị khóa
-else
-  AI -> AI : Bỏ định danh, đánh mã E1, E2...
-  AI -> DB : Tìm bản tóm tắt cũ cùng dấu hồ sơ
+  GD -> GD: Khóa nút "Tóm tắt hồ sơ"
+else Đã đồng ý
+  A -> GD: Bấm "Tóm tắt hồ sơ"
+  GD -> C: POST patientSummary(profile_id)
+  activate C
+  C -> T: findOne(profile_id)
+  C -> C: Kiểm tra hồ sơ có thay đổi từ lần tóm tắt trước
   alt Hồ sơ chưa đổi
-    DB --> AI : Bản tóm tắt cũ
-  else Có thay đổi
-    AI -> GM : Hồ sơ đã bỏ định danh
-    GM --> AI : Các ý kèm mã bản ghi
-    AI -> AI : Bỏ ý có mã không hợp lệ
-    AI -> DB : Lưu bản tóm tắt
+    C --> GD: Trả về bản tóm tắt cũ, không gọi AI
+  else Hồ sơ đã thay đổi
+    C -> AP: GET getPatientRecord(profile_id)
+    AP --> C: Trả về lần khám, đơn kê, buổi dịch vụ, gói, soi da, sàng lọc
+    C -> C: Bỏ họ tên, số điện thoại, email, ngày sinh, ảnh
+    C -> GM: generateContent(hồ sơ đã ẩn danh)
+    GM --> C: Trả về tối đa 8 ý kèm mã bản ghi hoặc lỗi
+    C -> C: Kiểm tra kết quả trả về từ Gemini
+    alt AI lỗi
+      C --> GD: Báo không tóm tắt được, sổ y bạ vẫn xem bình thường
+    else Gemini trả lời
+      C -> C: Bỏ ý có mã bản ghi không hợp lệ
+      C -> T: save(profile_id, items, viewer_log)
+      C --> GD: Trả về bản tóm tắt
+    end
   end
-  AI -> DB : Ghi nhật ký người xem
-  AI --> UI : Tóm tắt có nguồn
+  deactivate C
+  GD -> GD: Hiển thị tóm tắt
+  A -> GD: Bấm nguồn để cuộn tới bản ghi gốc
 end
 @enduml

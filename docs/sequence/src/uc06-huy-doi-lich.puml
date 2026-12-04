@@ -1,55 +1,99 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Sổ lịch khám" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-U -> UI : Chọn lịch đã xác nhận
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_SoLichKham" as GD
+control "AppointmentController" as C
+entity "Appointments" as T
+entity "AppointmentCancellations" as X
+entity "PointTransactions" as P
+A -> GD: Vào trang "Sổ lịch khám"
+activate GD
+GD -> C: GET getMyHistory()
+activate C
+C -> T: findAll(customer_id)
+T --> C: Trả về danh sách lịch
+C --> GD: Trả về danh sách lịch hẹn
+deactivate C
+GD -> GD: Hiển thị chi tiết lịch, nút "Đổi lịch", "Hủy lịch"
+A -> GD: Bấm "Đổi lịch" hoặc "Hủy lịch"
+GD -> GD: Kiểm tra lựa chọn của khách: đổi hay hủy lịch
 alt Đổi lịch
-  U -> UI : Chọn giờ mới, xác nhận
-  UI -> BK : PATCH /appointments/:id/reschedule
-  BK -> DB : Kiểm tra đã đổi lần nào chưa, còn trên 24 giờ
-  alt Không đủ điều kiện
-    BK --> UI : Báo liên hệ CSKH
-  else Hợp lệ
-    BK -> DB : Cập nhật giờ mới
-    BK -> MAIL : Email đổi lịch
-    BK --> UI : Đổi lịch thành công
+  GD -> C: GET getRescheduleSlots(id)
+  activate C
+  C -> T: findAll(doctor_id, date)
+  C --> GD: Trả về các giờ còn trống
+  deactivate C
+  A -> GD: Chọn giờ mới
+  GD -> GD: Hiện thông báo xác nhận đổi
+  A -> GD: Bấm "Xác nhận"
+  GD -> C: PUT customerRescheduleAppointment(id, date, time)
+  activate C
+  C -> T: findByPk(id)
+  T --> C: Trả về lịch hẹn kèm số lần đã đổi
+  C -> C: Kiểm tra số lần đã đổi và thời gian còn lại
+  alt Đã đổi 1 lần hoặc còn dưới 24 giờ
+    C --> GD: Trả về lỗi 400: không cho đổi, liên hệ CSKH
+  else Lần đầu, còn từ 24 giờ
+    C -> T: update(date, time, reschedule_count = 1)
+    C -> C: Gửi email cho khách: sendEmail(RESCHEDULED)
+    C --> GD: Báo đã đổi lịch, không mất cọc
   end
+  deactivate C
 else Hủy lịch
-  UI -> BK : Xem trước khoản cọc
-  BK --> UI : Hoàn / mất cọc theo mốc 24 giờ
-  U -> UI : Xác nhận (chọn hoàn tiền hoặc điểm)
-  UI -> BK : POST /appointments/:id/cancel
-  alt Trước 24 giờ
-    BK -> DB : Hủy, ghi chờ hoàn cọc hoặc cộng điểm GlowSkin
-  else Sau mốc 24 giờ
-    BK -> DB : Hủy, ghi mất cọc
+  GD -> GD: Hỏi xác nhận hủy, hoàn tiền cọc sang điểm
+  A -> GD: Xác nhận hủy
+  GD -> C: PUT cancelAppointment(id)
+  activate C
+  C -> T: findByPk(id)
+  T --> C: Trả về lịch hẹn
+  C -> C: Kiểm tra thời gian còn lại, tính hoàn hay mất cọc
+  alt Còn từ 24 giờ trở lên
+    C -> T: update(status = CANCELLED)
+    C -> X: create(deposit_outcome = POINTS)
+    C -> P: points.credit(customer_id, deposit)
+    C -> C: Gửi email cho khách: sendEmail(CANCELLED)
+    C --> GD: Báo đã hủy, cộng điểm cho khách
+  else Còn dưới 24 giờ
+    C --> GD: Trả về lỗi 409 CONFIRM_FORFEIT: khách sẽ mất cọc
+    GD -> GD: Báo mất cọc, hỏi xác nhận
+    A -> GD: Xác nhận hủy, chấp nhận mất cọc
+    GD -> C: PUT cancelAppointment(id, accept_forfeit = true)
+    C -> T: update(status = CANCELLED)
+    C -> X: create(deposit_outcome = FORFEITED)
+    C --> GD: Báo đã hủy, khách mất cọc
   end
-  BK --> UI : Đã hủy lịch
+  deactivate C
 end
+GD -> GD: Cập nhật "Sổ lịch khám"
 @enduml

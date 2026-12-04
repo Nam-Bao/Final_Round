@@ -1,52 +1,85 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Trang Sàng lọc da AI" as UI
-control "service-ai-analysis" as AI
-actor "Roboflow" as RF <<hệ thống ngoài>>
-actor "Gemini" as GM <<hệ thống ngoài>>
-database "medical_db" as DB
-U -> UI : Đồng ý phân tích, tải 3 ảnh
-UI -> AI : POST /analyze (ảnh)
-AI -> AI : Kiểm tra lượt soi, độ sáng, độ nét, góc mặt
-alt Hết lượt hoặc ảnh không đạt
-  AI --> UI : Báo lỗi / yêu cầu chụp lại (không trừ lượt)
-else Ảnh hợp lệ
-  AI -> RF : Phát hiện vùng tổn thương
-  RF --> AI : Danh sách khung và độ tin cậy
-  AI -> AI : Gom 4 nhóm, tính mức độ Hayashi
-  AI -> AI : Lọc sản phẩm ứng viên theo quy tắc
-  AI -> GM : Ảnh + kết quả khoanh vùng + ứng viên
-  alt Gemini trả lời
-    GM --> AI : Nhận xét theo vùng, lời khuyên, sản phẩm chọn
-  else Gemini lỗi
-    AI -> AI : Dùng lời khuyên mẫu theo quy tắc
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách vãng lai / khách hàng" as A
+boundary "GD_SangLocDa" as GD
+control "AiAnalysisController" as C
+actor "Roboflow" as RF
+control "ProductController" as PC
+actor "Gemini" as GM
+entity "aianalyses" as T
+A -> GD: Vào trang "Sàng lọc da AI", đồng ý phân tích, chụp / tải 3 ảnh
+activate GD
+GD -> C: POST photoCheck(images)
+activate C
+C -> C: Đo độ sáng, độ nét, hướng mặt: measureQualities(images)
+C --> GD: Trả về độ sáng, độ nét, hướng mặt từng ảnh
+deactivate C
+GD -> GD: Kiểm tra độ sáng, độ nét và góc mặt của từng ảnh
+alt Ảnh quá tối hoặc quá mờ
+  GD -> GD: Báo chụp lại, không trừ lượt
+else Ảnh sai ô (sai góc mặt)
+  GD -> GD: Cảnh báo ảnh sai ô
+  A -> GD: Bấm "Vẫn phân tích"
+else Ảnh đạt
+  GD -> GD: Cho phép phân tích
+end
+GD -> C: POST analyzeFace(images, consent, angles)
+activate C
+C -> C: Kiểm tra lượt soi còn lại: analysisQuota()
+alt Hết lượt trong ngày
+  C --> GD: Trả về lỗi 429: hết lượt, thử lại sau
+else Còn lượt
+  C -> RF: detectImage(url) cho từng ảnh
+  RF --> C: Trả về các vùng tổn thương phát hiện được
+  C -> C: Gom 4 nhóm vấn đề da, tính mức độ mụn theo thang Hayashi
+  C -> PC: GET getAdviceCatalog()
+  PC --> C: Trả về danh sách sản phẩm
+  C -> C: Lọc sản phẩm phù hợp theo quy tắc
+  C -> GM: tryDescribeSkin(images, findings, candidates)
+  GM --> C: Trả về nhận xét hoặc lỗi
+  C -> C: Kiểm tra kết quả trả về từ Gemini
+  alt Gemini lỗi
+    C -> C: Dùng lời khuyên mẫu theo quy tắc
+  else Gemini trả lời
+    C -> C: Dùng nhận xét theo vùng và lời khuyên của Gemini
   end
-  AI -> DB : Lưu lượt soi (khách đã đăng nhập)
-  AI --> UI : Kết quả phân tích
-  UI --> U : Hiển thị khung khoanh vùng, nhận xét, sản phẩm
+  C -> C: Kiểm tra khách đã đăng nhập
+  opt Khách đã đăng nhập
+    C -> T: create(customer_id, images, results, products)
+  end
+  C --> GD: Trả về kết quả, khung khoanh vùng, sản phẩm gợi ý
+  deactivate C
+  GD -> GD: Hiển thị kết quả
 end
 @enduml

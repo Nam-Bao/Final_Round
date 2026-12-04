@@ -1,43 +1,81 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-actor "CSKH" as C
-boundary "Khung chat" as UI
-control "service-identity\n(chat, Socket.IO)" as ID
-control "service-ai-analysis" as AI
-actor "Gemini" as GM <<hệ thống ngoài>>
-U -> UI : Nhắn tin cho CSKH
-UI -> ID : Gửi tin nhắn
-ID --> C : Tin nhắn mới (thời gian thực)
-C -> UI : Gợi ý trả lời
-UI -> AI : POST nháp trả lời
-AI -> GM : Câu hỏi + đoạn kiến thức
-GM --> AI : Bản nháp có nguồn
-AI --> UI : Bản nháp
-C -> UI : Sửa, gửi
-UI -> ID : Gửi tin nhắn
-ID --> U : Tin nhắn của CSKH (thời gian thực)
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_ChatKhachHang" as GD
+actor "CSKH" as K
+boundary "GD_ChatCSKH" as GK
+control "ChatSocket" as C
+control "ChatbotController" as CB
+actor "Gemini" as GM
+entity "ChatSessions" as SS
+entity "ChatMessages" as M
+entity "knowledgechunks" as KN
+A -> GD: Vào trang chủ, mở khung chat, bấm "Gặp bộ phận CSKH"
+activate GD
+GD -> C: emit request_human_chat()
+C -> SS: create(customer_id, consultant_id)
+C --> GK: Báo thời gian thực có khách mới: new_customer_assigned
+A -> GD: Nhập tin nhắn (có thể gửi ảnh), bấm gửi
+GD -> C: emit send_message(session_id, content, attachments)
+C -> M: create(session_id, sender = CUSTOMER, content)
+C --> GK: Chuyển tin nhắn theo thời gian thực: receive_message
+newpage
+K -> GK: Mở cuộc chat, bấm "Gợi ý trả lời" hoặc tự soạn
+activate GK
+GK -> GK: Kiểm tra CSKH có dùng gợi ý trả lời
+opt Bấm "Gợi ý trả lời"
+  GK -> CB: POST draftReply(session_id, last_messages)
+  activate CB
+  CB -> KN: find(vector gần nhất)
+  KN --> CB: Trả về đoạn kiến thức liên quan
+  CB -> GM: generateContent(tin nhắn khách, đoạn kiến thức)
+  GM --> CB: Trả về bản nháp hoặc lỗi
+  CB -> CB: Kiểm tra kết quả soạn nháp
+  alt AI lỗi
+    CB --> GK: Báo không soạn được nháp, CSKH vẫn chat bình thường
+  else Kho không có nội dung
+    CB --> GK: Trả về nháp ghi "chưa có thông tin"
+  else Soạn được
+    CB --> GK: Trả về bản nháp có nguồn
+  end
+  deactivate CB
+  K -> GK: Sửa bản nháp nếu cần
+end
+K -> GK: Bấm "Gửi"
+GK -> C: emit send_message(session_id, content)
+C -> M: create(session_id, sender = CONSULTANT, content)
+C --> GD: Gửi tin nhắn cho khách theo thời gian thực: receive_message
+deactivate GK
+GD -> GD: Hiển thị tin nhắn trả lời (AI không tự gửi)
 @enduml

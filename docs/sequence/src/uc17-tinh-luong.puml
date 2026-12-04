@@ -1,51 +1,90 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Quản lý chung" as M
-boundary "Bảng lương" as UI
-control "service-booking" as BK
-control "service-identity" as ID
-database "booking_db" as DB
-M -> UI : Chọn tháng
-UI -> BK : GET /payroll?month
-BK -> DB : Chấm công, mức lương, việc treo
-BK --> UI : Việc còn treo / tạm tính
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Quản lý chung" as A
+boundary "GD_BangLuong" as GD
+control "PayrollController" as C
+entity "Payrolls" as P
+entity "PayrollItems" as PI
+entity "PayrollAdjustments" as PA
+entity "AttendanceRecords" as R
+A -> GD: Vào trang "Bảng lương", chọn tháng
+activate GD
+GD -> C: GET getPayroll(month)
+activate C
+C -> P: findOne(month)
+C -> R: findAll(month)
+C --> GD: Trả về bảng lương và việc còn treo
+deactivate C
+A -> GD: Bấm "Tạo bảng lương nháp"
+GD -> C: POST generatePayroll(month)
+activate C
+C -> C: Kiểm tra việc còn treo của tháng
 alt Còn việc treo
-  UI --> M : Chưa tạo được bảng lương
-else Đã chốt công
-  M -> UI : Tạo bảng lương nháp
-  UI -> BK : POST /payroll/generate
-  BK -> DB : Lưu bảng lương nháp
-  M -> UI : Thêm khoản cộng / trừ, Duyệt & khóa
-  UI -> BK : POST /payroll/:id/lock
-  M -> UI : Chi trả lương
-  UI -> BK : GET /payroll/:id/payout
-  BK -> ID : Tài khoản ngân hàng nhân viên
-  BK --> UI : Bảng kê chi trả
-  M -> UI : Nhập mã lệnh, ngày chi
-  UI -> BK : POST /payroll/:id/paid
-  BK -> DB : Lưu bảng kê, tổng đã chi
+  C --> GD: Trả về lỗi 400: liệt kê việc cần xử lý
+else Không còn việc treo
+  C -> P: create(month, status = DRAFT)
+  C -> PI: bulkCreate(lương ca, chuyên cần, vi phạm)
+  C --> GD: Trả về bảng lương nháp và tổng hợp chi lương
 end
+deactivate C
+A -> GD: Thêm khoản cộng / trừ có lý do
+GD -> C: POST addAdjustment(id, amount, reason)
+C -> PA: create(payroll_id, amount, reason)
+A -> GD: Bấm "Duyệt & khóa"
+GD -> C: POST lockPayroll(id)
+C -> P: update(status = LOCKED)
+A -> GD: Mở "Chi trả lương"
+GD -> C: GET getPayout(id)
+activate C
+C --> GD: Trả về bảng kê chuyển lương (tài khoản ngân hàng từng nhân viên)
+deactivate C
+A -> GD: Chuyển khoản theo lô, nhập mã giao dịch và ngày chi
+GD -> GD: Kiểm tra nhân viên chưa có tài khoản ngân hàng
+opt Có nhân viên chưa có tài khoản
+  GD -> GD: Hỏi xác nhận đã trả tiền mặt
+  A -> GD: Xác nhận đã trả tiền mặt
+end
+GD -> C: POST markPayrollPaid(id, bank_ref, paid_at, cash_user_ids)
+activate C
+C -> P: findByPk(id)
+C -> C: Kiểm tra mã giao dịch và ngày chi
+alt Mã sai độ dài (4 - 50) hoặc ngày không hợp lệ
+  C --> GD: Trả về lỗi 400: không lưu
+else Hợp lệ
+  C -> P: update(paid_ref, paid_at, paid_total, cash_users)
+  C --> GD: Báo đã chi trả lương
+end
+deactivate C
+GD -> GD: Hiển thị phiếu lương "Đã chi trả"
 @enduml

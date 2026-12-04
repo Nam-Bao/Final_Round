@@ -1,53 +1,106 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Quản lý chung" as M
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Quản lý chung" as A
 actor "Bác sĩ" as D
-boundary "Quy tắc an toàn" as UI
-control "service-booking" as BK
-control "service-ai-analysis" as AI
-database "booking_db" as DB
-M -> UI : Soạn quy tắc, nguồn y khoa
-UI -> AI : Tìm quy tắc tương tự
-AI --> UI : TRÙNG / MÂU THUẪN / LIÊN QUAN
-UI -> BK : POST /safety-rules
-alt Thiếu nguồn / trùng quy tắc đang áp dụng
-  BK --> UI : Không lưu được
-else
-  BK -> DB : Lưu nháp
+boundary "GD_QuyTacAnToan" as GD
+control "SafetyRuleController" as C
+entity "SafetyRules" as R
+entity "SafetyRuleReviews" as RV
+entity "SafetyRuleEvents" as EV
+A -> GD: Vào trang "Quy tắc an toàn"
+activate GD
+GD -> GD: Kiểm tra loại yêu cầu: soạn mới, sửa quy tắc đang áp dụng hay đề xuất của bác sĩ
+opt Bác sĩ đề xuất
+  D -> GD: Gửi đề xuất quy tắc mới hoặc đề xuất ngưng
+  GD -> C: POST proposeRule(id)
+  C -> R: create(status = PROPOSED)
+  C --> GD: Chuyển đề xuất cho quản lý xử lý
 end
-M -> UI : Gửi xem xét
-UI -> BK : Chuyển sang đang xem xét
-BK --> D : Thông báo thời gian thực
-D -> UI : Đồng ý / Cần sửa (lý do)
-UI -> BK : Lưu ý kiến
-alt Có ý kiến Cần sửa
-  BK --> M : Không duyệt được, cần sửa và gửi lại
-else Tất cả đồng ý
-  M -> UI : Duyệt
-  UI -> BK : POST duyệt
-  BK -> DB : Đang áp dụng, ghi nhật ký
+A -> GD: Soạn quy tắc: tình trạng, hoạt chất / thủ thuật, mức độ, lời nhắc, nguồn y khoa
+GD -> GD: Kiểm tra soạn mới hay sửa quy tắc đang áp dụng
+alt Sửa quy tắc đang áp dụng
+  GD -> C: POST reviseRule(id, changes)
+else Soạn mới
+  GD -> C: POST createRule(condition, target, severity, message, sources)
 end
+activate C
+C -> R: findAll(target, condition)
+C -> C: Kiểm tra nguồn y khoa và quy tắc trùng
+alt Thiếu nguồn hoặc trùng quy tắc đang áp dụng
+  C --> GD: Trả về lỗi 400: không cho lưu
+else Đủ nguồn, không trùng
+  C -> R: create(status = DRAFT, version)
+  C -> EV: create(CREATED)
+  C --> GD: Báo đã lưu bản nháp
+end
+deactivate C
+newpage
+A -> GD: Chọn bác sĩ xem xét, gửi
+GD -> C: POST submitRule(id, reviewer_ids)
+C -> RV: bulkCreate(rule_id, reviewer_id)
+C -> C: Báo thời gian thực: notify(doctors)
+D -> GD: Xem, thử quy tắc
+GD -> C: POST testRule(rule, sample)
+C --> GD: Trả về kết quả thử quy tắc
+D -> GD: Chọn "Đồng ý" hoặc "Cần sửa" (ghi lý do)
+GD -> C: POST reviewRule(id, decision, reason)
+C -> RV: findOne(rule_id, reviewer_id)
+C -> RV: update(decision, reason)
+A -> GD: Bấm "Duyệt"
+GD -> C: POST approveRule(id)
+activate C
+C -> RV: findAll(rule_id)
+C -> C: Kiểm tra ý kiến của các bác sĩ xem xét
+alt Có bác sĩ chọn "Cần sửa"
+  C --> GD: Trả về lỗi 400: chưa cho duyệt, báo lý do "Cần sửa"
+  A -> GD: Chọn sửa và gửi lại hoặc từ chối quy tắc
+  GD -> GD: Kiểm tra lựa chọn của quản lý
+  alt Từ chối quy tắc
+    GD -> C: POST rejectRule(id, reason)
+    C -> R: update(status = REJECTED)
+    C -> EV: create(REJECTED)
+  else Sửa và gửi lại
+    GD -> C: POST requestChanges(id)
+    C -> R: update(status = DRAFT)
+  end
+else Còn bác sĩ chưa đồng ý
+  C --> GD: Trả về lỗi 400: không cho duyệt
+else Tất cả đã đồng ý
+  C -> R: update(status = ACTIVE)
+  C -> R: update(bản cũ: status = RETIRED)
+  C -> EV: create(APPROVED)
+  C --> GD: Báo quy tắc đã chuyển sang đang áp dụng
+end
+deactivate C
 @enduml

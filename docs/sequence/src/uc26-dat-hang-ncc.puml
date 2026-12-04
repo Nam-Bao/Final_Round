@@ -1,50 +1,98 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Người đề xuất" as R
-actor "Quản lý chung" as M
-boundary "Mua hàng" as UI
-control "service-commerce" as CM
-database "commerce_db" as DB
-actor "SMTP Gmail" as MAIL <<hệ thống ngoài>>
-R -> UI : Tạo đề xuất nhập
-UI -> CM : POST đề xuất
-CM -> DB : Lưu đề xuất chờ duyệt
-M -> UI : Duyệt (tự duyệt: lý do từ 10 ký tự)
-UI -> CM : Duyệt đề xuất
-M -> UI : Đặt hàng: nhà cung cấp, đơn giá, ngày giao
-UI -> CM : POST /purchase-orders
-alt Đề xuất đã có đơn
-  CM --> UI : Không tạo đơn thứ hai
-else
-  CM -> DB : Tạo đơn PO-ddmmyy-nnn
-  CM -> CM : Tạo PDF đơn đặt hàng
-  CM -> MAIL : Email kèm PDF cho nhà cung cấp
-  alt Gửi lỗi
-    CM --> UI : Đơn vẫn tạo, cho Gửi lại
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Quản lý chung" as A
+boundary "GD_NhapHang" as GD
+control "MaterialController" as MC
+control "PurchasingController" as C
+entity "InventoryRequests" as IR
+entity "Suppliers" as SU
+entity "PurchaseOrders" as PO
+A -> GD: Vào trang "Nhập hàng & Kiểm kho", mở tab "Đề xuất nhập hàng", chọn đề xuất đang chờ
+activate GD
+GD -> MC: GET listPurchaseRequests(status = PENDING)
+MC -> IR: findAll(status)
+MC --> GD: Trả về mặt hàng, số lượng đề xuất, tồn hiện tại, người đề xuất
+A -> GD: Chọn duyệt hoặc từ chối (tự duyệt đề xuất của mình thì ghi lý do)
+GD -> MC: PUT decidePurchaseRequest(id, decision, note)
+activate MC
+MC -> IR: findByPk(id)
+MC -> MC: Kiểm tra quyết định và người đề xuất
+alt Từ chối
+  MC -> IR: update(status = REJECTED)
+  MC --> GD: Báo đã từ chối, thông báo người đề xuất
+else Duyệt đề xuất của chính mình
+  MC -> MC: Kiểm tra lý do tự duyệt từ 10 ký tự
+  MC -> IR: update(status = APPROVED, self_approved = true)
+  MC --> GD: Báo đã duyệt (gắn nhãn tự duyệt)
+else Duyệt đề xuất của người khác
+  MC -> IR: update(status = APPROVED)
+  MC --> GD: Báo đã duyệt
+end
+deactivate MC
+newpage
+A -> GD: Bấm "Đặt hàng", chọn nhà cung cấp, đơn giá, ngày giao dự kiến
+GD -> C: POST createPurchaseOrder(request_id, supplier_id, items, expected_date)
+activate C
+C -> IR: findByPk(request_id)
+C -> C: Kiểm tra đề xuất đã có đơn đặt hàng chưa
+alt Đã có đơn
+  C --> GD: Trả về lỗi 409: không tạo đơn thứ hai
+else Chưa có đơn
+  C -> SU: findByPk(supplier_id)
+  C -> PO: create(code = PO-ddmmyy-nnn, items)
+  C -> C: Gửi email kèm PDF cho nhà cung cấp: sendEmail(PURCHASE_ORDER)
+  C -> C: Kiểm tra kết quả gửi email
+  alt Gửi email lỗi
+    C --> GD: Báo giữ đơn, hiện nút "Gửi lại"
+    A -> GD: Bấm "Gửi lại"
+    GD -> C: POST resendPurchaseOrder(id)
+  else Gửi thành công
+    C -> C: Báo thời gian thực cho NV bán hàng: notify(sales)
+    C --> GD: Báo đã đặt hàng
   end
-  CM --> R : Báo hàng sắp về
+end
+deactivate C
+A -> GD: Hủy đơn chưa nhận hàng (nếu cần), ghi lý do
+GD -> GD: Kiểm tra quản lý có yêu cầu hủy đơn
+opt Hủy đơn chưa nhận hàng
+  GD -> C: PUT cancelPurchaseOrder(id, reason)
+  activate C
+  C -> PO: findByPk(id)
+  C -> PO: update(status = CANCELLED)
+  C -> IR: update(status = APPROVED, chờ đặt hàng lại)
+  C -> C: Gửi email báo hủy: sendEmail(PURCHASE_ORDER_CANCELLED)
+  C --> GD: Báo đã hủy đơn
+  deactivate C
 end
 @enduml

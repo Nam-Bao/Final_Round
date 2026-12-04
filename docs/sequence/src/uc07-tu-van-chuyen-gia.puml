@@ -1,55 +1,59 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 200
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-actor "Chuyên gia" as E
-boundary "Web" as UI
-control "service-booking" as BK
-database "booking_db" as DB
-actor "ZEGOCLOUD" as ZG <<hệ thống ngoài>>
-U -> UI : Chọn lĩnh vực, chuyên gia, giờ, câu hỏi
-UI -> BK : POST /consultations
-BK -> DB : Kiểm tra trùng lịch khám / tư vấn
-alt Trùng lịch
-  BK --> UI : Chặn đặt
-else Hợp lệ
-  BK -> DB : Giữ chỗ, chờ thanh toán
-  BK --> UI : Chuyển sang thanh toán phí (UC05)
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (1) Đặt lịch tư vấn
+actor "Khách hàng" as A
+boundary "GD_TuVanChuyenGia" as GD
+control "ConsultationController" as C
+entity "ExpertShifts" as SH
+entity "Consultations" as T
+entity "PointTransactions" as P
+A -> GD: Vào trang "Đặt lịch tư vấn chuyên gia", chọn lĩnh vực, chuyên gia, giờ, nhập câu hỏi
+activate GD
+GD -> C: POST createConsultation(expert_id, field, date, time, question, payment_method)
+activate C
+C -> SH: findAll(expert_id, date)
+C -> T: count(customer_id, date, time)
+C -> C: Kiểm tra trùng lịch và cách trả phí
+alt Trùng lịch khám hoặc lịch tư vấn khác
+  C --> GD: Trả về lỗi 409: chặn đặt lịch
+else Trả phí bằng điểm
+  C -> P: points.spend(customer_id, fee)
+  C -> T: create(status = CONFIRMED)
+  C --> GD: Báo đã xác nhận buổi tư vấn
+else Trả phí chuyển khoản
+  C -> T: create(status = PENDING_PAYMENT)
+  C --> GD: Giữ chỗ 15 phút, chuyển sang thanh toán phí tư vấn (UC05)
 end
-== Đến giờ hẹn ==
-U -> UI : Vào phòng
-E -> UI : Vào phòng
-UI -> BK : Lấy token phòng, ghi giờ vào
-UI -> ZG : Kết nối video
-E -> UI : Nhập nhận định, lời khuyên, sản phẩm
-UI -> BK : POST kết quả
-alt Chưa đủ 5 phút
-  BK --> UI : Chưa gửi được
-else Đủ điều kiện
-  BK -> DB : Lưu kết quả, hoàn thành, tính thù lao
-  BK --> U : Thông báo có kết quả
-end
-U -> UI : Xem kết quả, đánh giá chuyên gia
+deactivate C
 @enduml

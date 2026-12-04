@@ -1,40 +1,97 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Sổ lịch khám / Đơn hàng" as UI
-control "service-booking\n/ service-commerce" as SV
-database "CSDL" as DB
-U -> UI : Chọn mục đã hoàn thành, bấm Đánh giá
-U -> UI : Chọn số sao, viết nhận xét
-UI -> SV : POST đánh giá
-SV -> DB : Kiểm tra đã dùng dịch vụ / nhận hàng, đã đánh giá chưa
-alt Không đủ điều kiện
-  SV --> UI : Không cho đánh giá
-else
-  SV -> DB : Lưu đánh giá, cập nhật điểm trung bình
-  SV --> UI : Cảm ơn khách
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_SoLichKham" as GD
+control "ReviewController" as C
+control "ProductReviewController" as PC
+entity "AppointmentReviews" as AR
+entity "ServiceReviews" as SR
+entity "Consultations" as CS
+entity "Reviews" as RV
+A -> GD: Vào trang "Sổ lịch khám" hoặc "Đơn hàng", chọn mục đã hoàn thành, bấm "Đánh giá"
+activate GD
+GD -> GD: Hiển thị khung chọn số sao và nhận xét
+A -> GD: Chọn số sao (1-5), viết nhận xét và gửi
+GD -> GD: Kiểm tra loại mục được đánh giá
+alt Buổi khám bác sĩ
+  GD -> C: POST createReview(appointment_id, rating, comment)
+  activate C
+  C -> AR: findOne(appointment_id)
+  C -> C: Kiểm tra lịch đã khám xong và chưa đánh giá
+  alt Chưa khám xong hoặc đã đánh giá
+    C --> GD: Trả về lỗi 400: không cho đánh giá
+  else Hợp lệ
+    C -> AR: create(rating, comment, customer_name đã che)
+    C --> GD: Báo đã lưu đánh giá
+  end
+  deactivate C
+else Buổi dịch vụ
+  GD -> C: POST createServiceReview(session_id, rating, comment)
+  activate C
+  C -> SR: findOne(session_id)
+  C -> C: Kiểm tra buổi đã hoàn thành và chưa đánh giá
+  alt Chưa hoàn thành hoặc đã đánh giá
+    C --> GD: Trả về lỗi 400: không cho đánh giá
+  else Hợp lệ
+    C -> SR: create(rating, comment)
+    C --> GD: Báo đã lưu đánh giá
+  end
+  deactivate C
+else Buổi tư vấn chuyên gia
+  GD -> C: POST reviewConsultation(id, rating, comment)
+  activate C
+  C -> CS: findByPk(id)
+  C -> C: Kiểm tra buổi đã hoàn thành và chưa đánh giá
+  alt Chưa hoàn thành hoặc đã đánh giá
+    C --> GD: Trả về lỗi 400: không cho đánh giá
+  else Hợp lệ
+    C -> CS: update(rating, review_comment, reviewed_at)
+    C --> GD: Báo đã lưu đánh giá
+  end
+  deactivate C
+else Sản phẩm đã mua
+  GD -> PC: POST createReview(product_id, order_id, rating, comment)
+  activate PC
+  PC -> RV: findOne(product_id, customer_id)
+  PC -> PC: Kiểm tra đơn đã nhận hàng và chưa đánh giá
+  alt Chưa nhận hàng hoặc đã đánh giá
+    PC --> GD: Trả về lỗi 400: không cho đánh giá
+  else Hợp lệ
+    PC -> RV: create(rating, comment)
+    PC --> GD: Báo đã lưu đánh giá
+  end
+  deactivate PC
 end
+GD -> GD: Cập nhật điểm trung bình, hiển thị đánh giá với tên khách đã che bớt
 @enduml

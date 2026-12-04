@@ -1,42 +1,69 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 120
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Quản lý chung" as M
-boundary "Mã khuyến mãi" as UI
-control "service-commerce" as CM
-database "commerce_db" as DB
-M -> UI : Nhập thông tin mã
-UI -> CM : POST /promotions
-CM -> DB : Mã đã tồn tại?
-alt Trùng mã
-  CM --> UI : Mã Code này đã tồn tại
-else
-  CM -> DB : Lưu mã
-  CM --> UI : Tạo mã thành công
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Quản lý chung" as A
+boundary "GD_MaKhuyenMai" as GD
+control "PromotionController" as C
+entity "Promotions" as P
+entity "PromotionUsages" as PU
+A -> GD: Vào trang "Mã khuyến mãi", bấm "Tạo mã"
+activate GD
+A -> GD: Nhập mã, loại giảm, mức giảm, giảm tối đa, đơn tối thiểu, số lượt, thời gian, phạm vi, hiển thị
+GD -> C: POST createPromotion(code, type, value, max_discount, min_order, limit, dates, scope, visibility)
+activate C
+C -> P: findOne(code)
+C -> C: Kiểm tra mã chưa tồn tại, trạng thái và phạm vi hiển thị
+alt Mã đã tồn tại
+  C --> GD: Trả về lỗi 400: "Mã Code này đã tồn tại!"
+else Trạng thái không hợp lệ
+  C --> GD: Trả về lỗi 400: không lưu
+else Hiển thị nội bộ
+  C -> P: create(..., is_internal = true)
+  C --> GD: Báo đã lưu mã nội bộ (chỉ CSKH / NVBH áp dụng tại quầy)
+else Hiển thị công khai
+  C -> P: create(..., is_public = true)
+  C --> GD: Báo đã lưu, mã hiện ở trang Khuyến mãi của khách
 end
-M -> UI : Xem lượt dùng, sửa / vô hiệu
-UI -> CM : GET /promotions/admin/usages, PUT, DELETE
-CM -> DB : Cập nhật
+deactivate C
+A -> GD: Xem lượt dùng từng mã
+GD -> C: GET getPromotionUsages(promotion_id)
+C -> PU: findAll(promotion_id)
+C --> GD: Trả về lượt dùng
+A -> GD: Sửa hoặc vô hiệu mã
+GD -> C: PUT updatePromotion(id, data | status = INACTIVE)
+activate C
+C -> P: findByPk(id)
+C -> P: update(data)
+C --> GD: Báo đã cập nhật (mã vô hiệu không áp dụng được nữa)
+deactivate C
 @enduml

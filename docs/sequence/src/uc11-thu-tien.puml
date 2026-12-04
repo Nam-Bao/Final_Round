@@ -1,50 +1,65 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "CSKH" as U
-boundary "Thu tiền khách" as UI
-control "service-booking" as BK
-control "service-commerce" as CM
-actor "SePay" as SP <<hệ thống ngoài>>
-database "booking_db" as DB
-U -> UI : Chọn khách đã khám xong
-UI -> BK : GET hóa đơn tạm tính
-BK --> UI : Phí khám, dịch vụ, gói, sản phẩm, cọc
-U -> UI : Thêm sản phẩm, mã giảm giá, chọn cách trả
-UI -> BK : Áp dụng mã, sàng lọc sản phẩm mua thêm
-BK --> UI : Số phải thu
-alt Tiền mặt
-  U -> UI : Chốt hóa đơn
-  UI -> BK : POST chốt hóa đơn (tiền mặt)
-else Chuyển khoản
-  UI -> BK : POST lập bill chờ
-  BK --> UI : Mã VietQR nội dung HD xxxxxx
-  SP -> BK : Webhook tiền vào (HD xxxxxx)
-  BK -> BK : So mã và số tiền
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (1) Chọn sản phẩm, lập bill
+actor "Chăm sóc khách hàng" as A
+boundary "GD_ThuTienKhach" as GD
+control "AppointmentController" as C
+control "SafetyController" as SC
+control "PromotionController" as PM
+entity "Appointments" as T
+entity "Invoices" as I
+A -> GD: Vào trang "Thu tiền khách", chọn khách đã khám xong
+activate GD
+GD -> GD: Hiển thị phí khám, dịch vụ, gói, sản phẩm, tiền cọc
+A -> GD: Thêm sản phẩm mua thêm, nhập mã giảm giá + ảnh xác thực
+GD -> GD: Kiểm tra thuốc kê đơn và ảnh xác thực mã giảm giá
+alt Thêm thuốc bác sĩ không kê
+  GD -> GD: Không cho thêm
+else Mã giảm giá chưa có ảnh xác thực
+  GD -> GD: Khóa nút thu tiền
+else Hợp lệ
+  GD -> SC: POST counterCheck(profile_id, items)
+  SC --> GD: Trả về kết quả sàng lọc
+  A -> GD: Chọn cách thanh toán, bấm "Lập bill"
+  GD -> C: PUT checkoutAppointment(id, items, promo_code, method)
+  activate C
+  C -> T: findByPk(id)
+  C -> I: findOne(appointment_id)
+  C -> PM: POST applyPromotion(code, subtotal)
+  PM --> C: Trả về số tiền giảm (SAUTUVAN: 10%, tối đa 200.000đ)
+  C -> C: Tính số phải thu = tổng - cọc - giảm giá
+  C --> GD: Trả về số phải thu, chuyển sang thanh toán (sơ đồ 2)
+  deactivate C
 end
-BK -> DB : Hóa đơn đã thanh toán, gói, buổi dịch vụ
-BK -> CM : Tạo đơn mỹ phẩm tại quầy, trừ kho
-BK --> UI : Hộp in phiếu thanh toán A5
 @enduml

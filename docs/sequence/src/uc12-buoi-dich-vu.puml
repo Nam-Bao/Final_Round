@@ -1,49 +1,84 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 260
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Kỹ thuật viên" as T
-boundary "Không gian KTV" as UI
-control "service-booking" as BK
-control "service-commerce" as CM
-database "commerce_db" as DB
-T -> UI : Chọn khách
-UI -> BK : GET buổi dịch vụ, sàng lọc
-UI -> CM : GET định mức vật tư
-UI --> T : Dịch vụ, cảnh báo, vật tư gợi ý
-T -> UI : Tải ảnh sau buổi, ghi chú, số vật tư thực dùng
-T -> UI : Bấm Hoàn thành
-UI -> BK : POST hoàn thành buổi
-alt Vượt định mức chưa ghi lý do
-  BK --> UI : Yêu cầu nhập lý do
-else
-  BK -> CM : Xuất vật tư
-  CM -> DB : Trừ lô hạn gần nhất trước (FEFO)
-  opt Tồn dưới mức tối thiểu
-    CM -> DB : Tạo đề xuất nhập hàng
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Kỹ thuật viên" as A
+boundary "GD_KhongGianKyThuat" as GD
+control "SessionController" as C
+control "MaterialController" as MC
+entity "ServiceSessions" as SS
+entity "TreatmentSessions" as TS
+entity "CustomerPackages" as CP
+entity "MaterialLots" as ML
+entity "InventoryRequests" as IR
+A -> GD: Vào trang "Không gian kỹ thuật viên", chọn khách trong hàng chờ
+activate GD
+GD -> C: GET getTechnicianQueues()
+activate C
+C -> SS: findAll(session_date = hôm nay)
+C -> TS: findAll(session_date = hôm nay)
+C --> GD: Trả về hàng chờ, tình trạng an toàn, gợi ý vật tư theo định mức
+deactivate C
+A -> GD: Thực hiện, tải ảnh sau buổi, ghi vật tư thực dùng, bấm "Hoàn thành"
+GD -> GD: Kiểm tra vật tư thực dùng so với định mức
+alt Vượt định mức, chưa ghi lý do
+  GD -> GD: Không lưu, yêu cầu ghi lý do
+else Trong định mức hoặc đã ghi lý do
+  GD -> C: PUT updateSessionStatus(id, COMPLETED, images, materials, reason)
+  activate C
+  C -> SS: findByPk(id)
+  C -> MC: POST recordUsage(items, reason)
+  activate MC
+  MC -> ML: findAll(product_id, order by expiry)
+  MC -> MC: Kiểm tra tồn kho đủ để trừ
+  alt Tồn kho không đủ
+    MC -> ML: update(quantity = 0)
+    MC -> MC: Ghi phần thiếu
+  else Tồn kho đủ
+    MC -> ML: update(quantity - dùng)
   end
-  BK -> BK : Giảm số buổi còn lại của gói
-  BK --> UI : Buổi dịch vụ hoàn thành
+  MC -> MC: Kiểm tra tồn kho so với mức tối thiểu
+  opt Tồn dưới mức tối thiểu
+    MC -> IR: create(product_id, source = SYSTEM)
+  end
+  MC --> C: Trả về kết quả trừ kho (phần thiếu nếu có)
+  deactivate MC
+  C -> SS: update(status = COMPLETED, post_treatment_images)
+  C -> C: Kiểm tra buổi có thuộc gói liệu trình
+  opt Buổi thuộc gói liệu trình
+    C -> CP: findByPk(id)
+    C -> CP: update(remaining_sessions - 1)
+  end
+  C --> GD: Báo buổi dịch vụ đã hoàn thành
+  deactivate C
 end
 @enduml

@@ -1,0 +1,79 @@
+@startuml
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
+skinparam sequence {
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
+}
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+title (2) Lấy hàng, kiểm tra hàng
+actor "NV bán hàng" as B
+actor "Quản lý chung" as Q
+boundary "GD_HoanTraHang" as GD
+control "ReturnController" as C
+actor "GHN" as G
+entity "OrderReturns" as R
+entity "MaterialLots" as ML
+B -> GD: Tạo đơn GHN lấy hàng cho yêu cầu đã duyệt
+activate GD
+GD -> C: PUT createReturnPickup(id)
+activate C
+C -> G: POST /shipping-order/create (shop trả phí)
+G --> C: Trả về kết quả lấy hàng
+C -> C: Kiểm tra kết quả lấy hàng của GHN
+alt GHN lấy hàng thất bại
+  C --> GD: Báo lấy hàng thất bại, cho tạo lại đơn lấy hàng
+  B -> GD: Tạo lại đơn lấy hàng
+  GD -> C: PUT createReturnPickup(id)
+else Hàng về kho
+  C -> R: update(status = RECEIVED, pickup_code)
+end
+B -> GD: Kiểm tra hàng: ảnh, nhận xét, chọn nhập lại kho hoặc hàng lỗi
+GD -> C: PUT inspectReturn(id, images, note, restock)
+C -> C: Kiểm tra ảnh và nhận xét
+alt Thiếu ảnh / nhận xét dưới 10 ký tự
+  C --> GD: Trả về lỗi 400: không lưu
+else Đủ ảnh, nhận xét từ 10 ký tự
+  C -> ML: create(restock) (hàng lỗi thì không nhập kho)
+  C -> R: update(inspection)
+end
+C -> C: Kiểm tra tình trạng hàng và số lần yêu cầu
+opt Hàng lỗi hoặc yêu cầu lần 2 trở đi
+  Q -> GD: Kiểm tra thực tế, chốt Đạt / Không đạt
+  GD -> C: PUT reviewReturn(id, verdict)
+  C -> R: update(manager_verdict)
+  C -> C: Kiểm tra kết luận của quản lý
+  opt Không đạt
+    B -> GD: Bấm "Gửi trả khách"
+    GD -> C: PUT sendBack(id)
+    C -> G: POST /shipping-order/create (gửi trả khách)
+    C --> GD: Báo đã gửi trả khách (quá 30 ngày không nhận thì hủy)
+  end
+end
+deactivate C
+@enduml

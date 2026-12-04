@@ -1,45 +1,77 @@
 @startuml
-skinparam dpi 160
+skinparam dpi 170
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam shadowing false
-skinparam ParticipantPadding 12
-skinparam BoxPadding 8
+skinparam ParticipantPadding 2
+skinparam maxMessageSize 150
+skinparam ParticipantFontSize 10
+skinparam ActorFontSize 10
+skinparam BoundaryFontSize 10
+skinparam ControlFontSize 10
+skinparam EntityFontSize 10
+skinparam sequenceMessageAlign left
+skinparam BoxPadding 2
 skinparam sequence {
-  ArrowColor #2F4F4F
-  LifeLineBorderColor #7A8B8B
-  ParticipantBackgroundColor #E6F2F2
-  ParticipantBorderColor #2F6F6F
-  ActorBackgroundColor #E6F2F2
-  ActorBorderColor #2F6F6F
-  GroupBorderColor #7A8B8B
-  GroupBackgroundColor #F7F7F7
+  ArrowColor #1F3B57
+  LifeLineBorderColor #5B7C99
+  LifeLineBackgroundColor #CFE6F7
+  ActorBackgroundColor #8FC3E8
+  ActorBorderColor #1F3B57
+  GroupBorderColor #555555
+  GroupBackgroundColor #FFFFFF
 }
-skinparam BoundaryBackgroundColor #E6F2F2
-skinparam BoundaryBorderColor #2F6F6F
-skinparam ControlBackgroundColor #E6F2F2
-skinparam ControlBorderColor #2F6F6F
-skinparam DatabaseBackgroundColor #FFF8E1
-skinparam DatabaseBorderColor #B08900
-skinparam EntityBackgroundColor #E6F2F2
-autonumber "<b>0."
-actor "Khách hàng" as U
-boundary "Đơn hàng mỹ phẩm" as UI
-control "service-commerce" as CM
-control "service-booking" as BK
-database "commerce_db" as DB
-U -> UI : Bấm Hủy đơn
-UI -> CM : POST /orders/:id/cancel
-CM -> DB : Kiểm tra đơn chưa có vận đơn GHN
+skinparam BoundaryBackgroundColor #8FC3E8
+skinparam BoundaryBorderColor #1F3B57
+skinparam ControlBackgroundColor #8FC3E8
+skinparam ControlBorderColor #1F3B57
+skinparam EntityBackgroundColor #8FC3E8
+skinparam EntityBorderColor #1F3B57
+skinparam ParticipantBackgroundColor #F2F2F2
+skinparam ParticipantBorderColor #555555
+hide footbox
+autonumber "0:"
+actor "Khách hàng" as A
+boundary "GD_DonHangMyPham" as GD
+control "OrderController" as C
+control "PointsController" as PT
+entity "Orders" as O
+entity "OrderDetails" as OD
+entity "Products" as P
+A -> GD: Vào trang "Đơn hàng mỹ phẩm"
+activate GD
+GD -> GD: Kiểm tra đơn đã giao cho GHN chưa
 alt Đã giao cho GHN
-  CM --> UI : Không còn hủy được
-else
-  CM -> DB : Hủy đơn, cộng lại kho
-  alt Đã trả bằng điểm / chọn nhận điểm
-    CM -> BK : Cộng điểm GlowSkin
-  else Chọn hoàn tiền
-    CM -> DB : Chờ hoàn tiền (kèm tài khoản)
+  GD -> GD: Không hiện nút hủy, hướng dẫn liên hệ phòng khám
+else Chưa giao cho GHN
+  A -> GD: Bấm "Hủy đơn"
+  GD -> GD: Kiểm tra đơn đã chuyển khoản chưa
+  alt COD chưa trả tiền
+    GD -> C: PUT customerCancelOrder(id)
+  else Đã chuyển khoản
+    GD -> GD: Hỏi cách nhận lại tiền
+    A -> GD: Chọn nhận vào tài khoản (nhập số tài khoản) hoặc nhận bằng điểm, xác nhận hủy
+    GD -> C: PUT customerCancelOrder(id, refund_method, bank_account)
   end
-  CM --> UI : Đã hủy đơn
+  activate C
+  C -> O: findByPk(id)
+  C -> C: Kiểm tra lại đơn chưa có vận đơn GHN
+  alt Đã có vận đơn
+    C --> GD: Trả về lỗi 400: không hủy được, liên hệ phòng khám
+  else Chưa có vận đơn
+    C -> OD: findAll(order_id)
+    C -> P: update(stock + quantity)
+    C -> C: Kiểm tra cách hoàn tiền
+    alt COD
+      C -> O: update(status = CANCELLED)
+    else Nhận bằng điểm
+      C -> PT: POST internalCredit(customer_id, amount)
+      C -> O: update(status = CANCELLED, refund_status = POINTS)
+    else Nhận vào tài khoản
+      C -> O: update(status = CANCELLED, refund_status = PENDING, bank_account)
+    end
+    C --> GD: Báo đã hủy đơn
+  end
+  deactivate C
 end
 @enduml
