@@ -3,6 +3,8 @@
 Các file `.bpmn` theo chuẩn BPMN 2.0, ảnh xuất sẵn nằm trong thư mục `png/`.
 Mở và chỉnh sửa bằng https://demo.bpmn.io (kéo thả file vào trang) hoặc Camunda Modeler.
 
+Định dạng theo mẫu báo cáo: sơ đồ cộng tác làn dọc, mỗi bên tham gia một pool (khách hàng; phòng khám với các lane vai trò; hệ thống GlowSkin; hệ thống ngoài SePay / GHN / ngân hàng / nhà cung cấp dạng pool rút gọn). Trong pool nối bằng luồng tuần tự, giữa các pool nối bằng luồng thông điệp nét đứt; kho dữ liệu vẽ bằng biểu tượng CSDL, ghi tên bảng mà bước đó ghi dữ liệu (ví dụ Appointments, Invoices, BankTransactions).
+
 ## Danh sách sơ đồ
 
 | Số | Quy trình |
