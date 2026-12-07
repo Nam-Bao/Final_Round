@@ -197,24 +197,45 @@ const aiReview = async (req, res) => {
     const aiFlagged = new Set(warnings.filter((w) => w.severity !== 'INFO' && !flaggedNames.has(w.item)).map((w) => w.item));
     if (aiFlagged.size) alternatives.push(...alternativesFor(aiFlagged, alternatives.map((x) => x.product_id)));
 
-    // Lưu theo lịch khám: khi hoàn tất khám, cảnh báo AI (Thận trọng / Chống chỉ định) về mục còn trong đơn phải được xác nhận
+    const result = {
+      ...base, alternatives,
+      summary: clip(ai.summary, 600), warnings, questions: (ai.questions || []).slice(0, 3).map((q) => clip(q, 300)),
+      model: ai.model, item_names: names,
+      item_ids: { services, packages, medicines }, // so với đơn đang kê khi mở lại kết quả
+    };
+    // Lưu theo lịch khám: khi hoàn tất khám, cảnh báo AI (Thận trọng / Chống chỉ định) về mục còn trong đơn phải được xác nhận.
+    // Lưu cả kết quả đầy đủ để bác sĩ rời trang (kể cả lúc AI đang chạy) quay lại vẫn xem được
     let recorded = false;
     if (isUuid(req.body.appointment_id)) {
       const apt = await Appointment.findByPk(req.body.appointment_id, { attributes: ['id', 'doctor_id', 'patient_profile_id'], raw: true });
       if (apt && apt.patient_profile_id === patient_profile_id && (req.user.role !== 'DOCTOR' || apt.doctor_id === req.user.id)) {
-        await AiReviewLog.create({ appointment_id: apt.id, patient_profile_id, doctor_id: req.user.id, item_names: names, warnings, model: ai.model || null });
+        await AiReviewLog.create({ appointment_id: apt.id, patient_profile_id, doctor_id: req.user.id, item_names: names, warnings, model: ai.model || null, result });
         recorded = true;
       }
     }
 
-    res.status(200).json({
-      data: {
-        ...base, alternatives,
-        summary: clip(ai.summary, 600), warnings, questions: (ai.questions || []).slice(0, 3).map((q) => clip(q, 300)),
-        model: ai.model, recorded,
-        must_confirm: recorded && warnings.some((w) => w.severity !== 'INFO'),
-      },
-    });
+    res.status(200).json({ data: { ...result, recorded, must_confirm: recorded && warnings.some((w) => w.severity !== 'INFO') } });
+  } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
+};
+
+// Lần rà soát AI mới nhất của lịch khám (để mở lại kết quả khi bác sĩ quay lại trang khám). Không có thì data = null
+const latestAiReview = async (req, res) => {
+  try {
+    const { appointment_id } = req.query;
+    if (!isUuid(appointment_id)) return res.status(400).json({ message: 'Lịch khám không hợp lệ' });
+    const apt = await Appointment.findByPk(appointment_id, { attributes: ['id', 'doctor_id'], raw: true });
+    if (!apt) return res.status(404).json({ message: 'Không tìm thấy lịch khám' });
+    if (req.user.role === 'DOCTOR' && apt.doctor_id !== req.user.id) return res.status(403).json({ message: 'Lịch khám không thuộc bác sĩ này' });
+    const log = await AiReviewLog.findOne({ where: { appointment_id }, order: [['createdAt', 'DESC']], raw: true });
+    // Bản ghi cũ (trước khi lưu kết quả đầy đủ) chỉ có cảnh báo: dựng lại phần còn thiếu
+    const data = !log ? null : {
+      ...(log.result || { summary: '', questions: [], alternatives: [], untagged: [], warnings: log.warnings || [], model: log.model, item_names: log.item_names || [] }),
+      checked_at: log.result?.checked_at || log.createdAt,
+      recorded: true,
+      restored: true,
+      must_confirm: (log.warnings || []).some((w) => w.severity !== 'INFO'),
+    };
+    res.status(200).json({ data });
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
 };
 
@@ -303,4 +324,4 @@ const aiWarningsFor = async ({ appointment_id, services = [], packages = [], med
     }));
 };
 
-module.exports = { aiWarningsFor, counterCheck, counterReport, aiReview, SCREENING_REQUIRED, isScreenedForVisit, checkPrescription, getFlags, getPatientSafety, savePatientSafety, saveAiSummaryConsent, checkSafety };
+module.exports = { aiWarningsFor, counterCheck, counterReport, aiReview, latestAiReview, SCREENING_REQUIRED, isScreenedForVisit, checkPrescription, getFlags, getPatientSafety, savePatientSafety, saveAiSummaryConsent, checkSafety };

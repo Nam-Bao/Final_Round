@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import axios from 'axios'
 import App from './App'
 import { API_BASE } from './config'
+import { clearWorkState } from './utils/workState'
 import './styles/index.css'
 
 // Phiên đăng nhập nhân viên lưu trong sessionStorage: đóng trình duyệt / tab là phải đăng nhập lại.
@@ -13,6 +14,7 @@ localStorage.removeItem('admin_user');
 const clearSession = () => {
   sessionStorage.removeItem('admin_token');
   sessionStorage.removeItem('admin_user');
+  clearWorkState();
 };
 
 // Thời điểm hết hạn (ms) trong payload JWT; token hỏng coi như đã hết hạn

@@ -400,6 +400,7 @@ const AiReviewLog = sequelize.define('AiReviewLog', {
     item_names: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // các mục trong đơn lúc rà soát
     warnings: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     model: { type: DataTypes.STRING(80) },
+    result: { type: DataTypes.JSONB }, // toàn bộ kết quả trả cho bác sĩ (nhận xét, câu hỏi, sản phẩm thay thế) để mở lại sau
 }, { indexes: [{ fields: ['appointment_id'] }] });
 
 // Bác sĩ vẫn kê dù có cảnh báo: lưu lại cảnh báo đã thấy và lý do
@@ -692,7 +693,7 @@ const PointTransaction = sequelize.define('PointTransaction', {
 const addMissingColumns = async () => {
     const qi = sequelize.getQueryInterface();
     const added = [];
-    for (const model of [PointTransaction, AttendanceRecord, Consultation, Appointment, Invoice, Payroll, FollowUpLog, BankTransaction, PatientSafety, SafetyRule, SafetyTarget, SafetySource, SafetyRuleReview]) {
+    for (const model of [PointTransaction, AttendanceRecord, Consultation, Appointment, Invoice, Payroll, FollowUpLog, BankTransaction, PatientSafety, SafetyRule, SafetyTarget, SafetySource, SafetyRuleReview, AiReviewLog]) {
         const table = model.getTableName();
         const existing = await qi.describeTable(table);
         for (const [name, attr] of Object.entries(model.getAttributes())) {

@@ -32,6 +32,12 @@ const toItem = (p) => ({
   min_stock: p.MaterialSpec?.min_stock || 0,
 });
 
+// Kỹ thuật viên không được xem số tồn kho vật tư (tránh khai khống lúc ghi vật tư / kiểm vật tư): chỉ quản lý thấy tồn
+const canSeeStock = (user) => ['ADMIN', 'GEN_MANAGER'].includes(user?.role);
+const blindItem = (i) => ({ id: i.id, name: i.name, unit: i.unit, pack_size: i.pack_size, pack_label: i.pack_label });
+const STOCK_KEYS = ['stock', 'min_stock', 'stock_after', 'shortage', 'deducted', 'lots'];
+const hideStockOf = (items) => (Array.isArray(items) ? items.map((i) => Object.fromEntries(Object.entries(i || {}).filter(([k]) => !STOCK_KEYS.includes(k)))) : items);
+
 // Số buổi đã đặt trong N ngày tới theo dịch vụ / gói (service-booking). Lỗi thì coi như chưa có lịch.
 const fetchUpcomingDemand = async (authorization) => {
   try {
@@ -147,7 +153,8 @@ const takeFromLots = async (product, quantity, transaction) => {
 exports.listMaterials = async (req, res) => {
   try {
     const products = await Product.findAll({ where: { type: 'MATERIAL' }, include: materialInclude, order: [['name', 'ASC']] });
-    const isManager = ['ADMIN', 'GEN_MANAGER'].includes(req.user.role);
+    const isManager = canSeeStock(req.user);
+    if (!isManager) return res.status(200).json({ data: products.map((p) => blindItem(toItem(p))) });
     const [sessions, used, pending] = isManager
       ? await Promise.all([fetchUpcomingDemand(req.headers.authorization), usageByProduct(), pendingPurchaseProducts()])
       : [null, {}, new Map()];
@@ -209,9 +216,11 @@ exports.getNorms = async (req, res) => {
     if (!TARGET_TYPES.includes(target_type) || !UUID_RE.test(String(target_id || ''))) throw bad('Thiếu dịch vụ / gói');
     const norms = await MaterialNorm.findAll({ where: { target_type, target_id }, include: [{ model: Product, include: materialInclude }] });
     const lots = await lotStatus(norms.map((n) => n.product_id));
+    const showStock = canSeeStock(req.user);
     res.status(200).json({
       data: norms.filter((n) => n.Product).map((n) => {
         const item = toItem(n.Product);
+        if (!showStock) return { product_id: n.product_id, quantity: n.quantity, ...blindItem(item), id: undefined };
         return { product_id: n.product_id, quantity: n.quantity, ...item, stock: Math.max(item.stock - (lots[n.product_id]?.expired_qty || 0), 0), id: undefined };
       }),
     });
@@ -336,6 +345,11 @@ exports.recordUsage = async (req, res) => {
 
     const low = await autoPurchaseRequests(ids, 'buổi làm dịch vụ').catch((e) => { console.error('Lỗi tạo đề xuất nhập:', e.message); return []; });
     const shortages = items.filter((i) => i.shortage > 0);
+    // KTV: không trả số tồn, phần thiếu hay vật tư sắp hết (hệ thống vẫn tự trừ kho và tự đề xuất nhập cho quản lý)
+    if (!canSeeStock(req.user)) {
+      const u = usage.toJSON();
+      return res.status(201).json({ message: 'Đã ghi vật tư đã dùng', data: { ...u, items: hideStockOf(u.items) } });
+    }
     res.status(201).json({
       message: shortages.length ? 'Đã ghi vật tư; một số vật tư không đủ trong kho, quản lý cần kiểm kê' : 'Đã ghi vật tư và trừ kho',
       data: usage, shortages, low_stock: low.map((m) => ({ id: m.id, name: m.name, stock: m.stock, unit: m.unit, min_stock: m.min_stock })),
@@ -393,7 +407,8 @@ exports.listPurchaseRequests = async (req, res) => {
     const ids = [...new Set(rows.flatMap((r) => [r.requester_id, r.approver_id]).filter((x) => x && x !== SYSTEM_USER))];
     const names = ids.length ? await axios.get(`${GATEWAY_URL}/api/identity/users/staff-names`, { params: { ids: ids.join(',') }, headers: { Authorization: req.headers.authorization }, timeout: 5000 })
       .then((r) => Object.fromEntries((r.data.data || []).map((u) => [u.id, `${u.name} (${u.role_label})`]))).catch(() => ({})) : {};
-    res.status(200).json({ data: rows.map((r) => ({ ...r.toJSON(), requester_name: r.requester_id === SYSTEM_USER ? 'Hệ thống (tự động)' : names[r.requester_id] || null, approver_name: names[r.approver_id] || null })) });
+    const tech = req.user.role === 'TECHNICIAN';
+    res.status(200).json({ data: rows.map((r) => { const j = r.toJSON(); return { ...j, items: tech ? hideStockOf(j.items) : j.items, requester_name: r.requester_id === SYSTEM_USER ? 'Hệ thống (tự động)' : names[r.requester_id] || null, approver_name: names[r.approver_id] || null }; }) });
   } catch (error) { fail(res, error); }
 };
 
@@ -425,7 +440,7 @@ exports.createPurchaseRequest = async (req, res) => {
         packs: packs[m.id], quantity: packs[m.id] * (m.pack_size || 1),
       })),
     });
-    res.status(201).json({ message: 'Đã tạo đề xuất nhập hàng', data: row });
+    res.status(201).json({ message: 'Đã tạo đề xuất nhập hàng', data: req.user.role === 'TECHNICIAN' ? { ...row.toJSON(), items: hideStockOf(row.items) } : row });
   } catch (error) { fail(res, error); }
 };
 

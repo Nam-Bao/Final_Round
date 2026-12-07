@@ -2,39 +2,52 @@
 // đúng vai trò (RAG, service-ai-analysis/knowledge/so-tay) + chính sách khách hàng, có nguồn.
 // Mở ra: chọn chủ đề (theo vai trò, knowledge/so-tay/chu-de.json) → câu hỏi thường gặp của chủ đề → AI trả lời,
 // kèm câu hỏi tiếp theo AI đề xuất. Bấm nút = gửi y như tự gõ; ô nhập luôn dùng được, không bắt buộc chọn chủ đề.
+// Cuộc trò chuyện lưu tạm trong sessionStorage (utils/workState): F5 vẫn còn, hỏi tiếp vẫn có ngữ cảnh; đăng xuất thì xóa.
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Collapse, Input, Spin, message } from 'antd';
-import { BookOutlined, CloseOutlined, SendOutlined, DeleteOutlined, LeftOutlined } from '@ant-design/icons';
+import { BookOutlined, CloseOutlined, SendOutlined, DeleteOutlined, LeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import { API_BASE } from '../config';
+import { loadState, saveState } from '../utils/workState';
 
 const API = `${API_BASE}/api/ai/assist/handbook`;
 const auth = () => ({ headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` } });
 const chip = 'handbook-quick text-xs px-2.5 py-1 rounded-full border border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50 text-left';
 
 // side="left": CSKH đã có Trung tâm CSKH chiếm góc phải dưới => ô hỏi quy trình nằm góc trái để không đè lên
+const STORE_KEY = 'handbook-chat';
+
 export default function HandbookChat({ side = 'right' }) {
-  const [open, setOpen] = useState(false);
+  const [saved] = useState(() => loadState(STORE_KEY, {}));
+  const [open, setOpen] = useState(!!saved.open);
   const [topics, setTopics] = useState(null);   // [{ id, label, questions }]
-  const [topic, setTopic] = useState(null);     // chủ đề đang chọn
-  const [messages, setMessages] = useState([]); // { role: 'user' | 'model', text, sources, quickReplies }
+  const [topic, setTopic] = useState(saved.topic || null);     // chủ đề đang chọn
+  const [messages, setMessages] = useState(saved.messages || []); // { role: 'user' | 'model', text, sources, quickReplies }
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   // Nút đang hiện cuối khung chat: topics = danh sách chủ đề, faq = câu hỏi thường gặp của chủ đề,
-  // answer = câu hỏi tiếp theo AI đề xuất, typing = nhân viên tự gõ (ẩn nút cho tới khi có câu trả lời)
-  const [view, setView] = useState('topics');
+  // answer = câu hỏi tiếp theo AI đề xuất, typing = nhân viên tự gõ (ẩn nút cho tới khi có câu trả lời).
+  // F5 lúc đang chờ trả lời (typing): câu hỏi cuối chưa có trả lời => hiện nút Gửi lại
+  const [view, setView] = useState(() => {
+    if (saved.view !== 'typing') return saved.view || 'topics';
+    return saved.messages?.[saved.messages.length - 1]?.role === 'user' ? 'unanswered' : 'answer';
+  });
   const endRef = useRef(null);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, loading, open, topic, view]);
   useEffect(() => {
     if (!open || topics) return;
     axios.get(`${API}/topics`, auth()).then((r) => setTopics(r.data.data || [])).catch(() => setTopics([]));
   }, [open]);
+  useEffect(() => { saveState(STORE_KEY, { open, topic, messages, view }); }, [open, topic, messages, view]);
 
-  const ask = async (text) => {
+  // base: các tin trước câu hỏi (Gửi lại thì bỏ câu hỏi chưa có trả lời ra trước)
+  const ask = async (text, base = messages) => {
     const question = String(text ?? input).trim();
     if (!question || loading) return;
-    const history = messages.map((m) => ({ role: m.role, text: m.text }));
-    setMessages((prev) => [...prev, { role: 'user', text: question }]);
+    const history = base.map((m) => ({ role: m.role, text: m.text }));
+    if (history[history.length - 1]?.role === 'user') history.pop(); // câu hỏi bị bỏ dở do tải lại trang: không đưa vào ngữ cảnh
+
+    setMessages([...base, { role: 'user', text: question }]);
     if (text === undefined) setInput('');
     setView('typing');
     setLoading(true);
@@ -47,7 +60,7 @@ export default function HandbookChat({ side = 'right' }) {
       message.error(error.response?.data?.message || 'Trợ lý đang bận, vui lòng thử lại');
       setMessages((prev) => prev.slice(0, -1));
       if (text === undefined) setInput(question);
-      setView(messages.length ? 'answer' : topic ? 'faq' : 'topics');
+      setView(base.length ? 'answer' : topic ? 'faq' : 'topics');
     } finally { setLoading(false); }
   };
   const reset = () => { setMessages([]); setTopic(null); setView('topics'); };
@@ -88,6 +101,12 @@ export default function HandbookChat({ side = 'right' }) {
           </div>
         ))}
         {loading && <div className="self-start text-xs text-gray-500"><Spin size="small" /> Đang tra sổ tay...</div>}
+        {!loading && view === 'unanswered' && last?.role === 'user' && (
+          <div className="self-start text-xs text-gray-500 flex items-center gap-2">
+            Câu hỏi trước chưa có trả lời (trang đã tải lại).
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => ask(last.text, messages.slice(0, -1))}>Gửi lại</Button>
+          </div>
+        )}
 
         {!loading && view === 'topics' && (
           topics === null ? <Spin size="small" /> : (
@@ -108,7 +127,7 @@ export default function HandbookChat({ side = 'right' }) {
             {last.quickReplies.map((q) => <button key={q} type="button" className={chip} onClick={() => ask(q)}>{q}</button>)}
           </div>
         )}
-        {!loading && view !== 'topics' && view !== 'typing' && (
+        {!loading && view !== 'topics' && view !== 'typing' && view !== 'unanswered' && (
           <div className="flex gap-3">
             {view === 'answer' && topic && <button type="button" className="handbook-back text-xs text-indigo-600 hover:underline bg-transparent border-0 p-0 cursor-pointer" onClick={() => setView('faq')}>Câu hỏi khác trong chủ đề</button>}
             <button type="button" className="handbook-back text-xs text-indigo-600 hover:underline bg-transparent border-0 p-0 cursor-pointer" onClick={() => setView('topics')}><LeftOutlined /> {topic ? 'Chủ đề khác' : 'Chọn chủ đề'}</button>
