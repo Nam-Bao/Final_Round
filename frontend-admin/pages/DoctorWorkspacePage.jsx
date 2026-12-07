@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Row, Col, Card, List, Tag, Tabs, Form, Input, InputNumber, Select, Button, Space, Avatar, Typography, message, Divider, DatePicker, Drawer, Timeline, Spin, Empty, Image, Modal } from 'antd';
 import { PrinterOutlined, PlusOutlined, MinusCircleOutlined, UserOutlined, ClockCircleOutlined, CheckCircleOutlined, MedicineBoxOutlined, FileTextOutlined, HistoryOutlined, SolutionOutlined, ScissorOutlined, ShoppingOutlined, VideoCameraOutlined, ScanOutlined } from '@ant-design/icons';
 import axios from 'axios';
@@ -11,6 +11,7 @@ import SkinScanReview from '../components/SkinScanReview';
 import { useLiveRefresh } from '../components/Notifications';
 import { openPrint } from '../utils/print';
 import { API_BASE } from '../config';
+import { loadState, saveState } from '../utils/workState';
 
 const { Title, Text } = Typography;
 
@@ -28,6 +29,10 @@ const packageLabel = (pkg) => {
   const price = promo ? `${vnd(pkg.promotional_price)} (gốc ${vnd(pkg.price)})` : vnd(pkg.price);
   return `${pkg.name} — ${pkg.total_sessions || 1} buổi — ${price}`;
 };
+
+// Bản nháp đang kê theo từng lịch khám (sessionStorage): đổi bệnh nhân, chuyển trang hay F5 rồi quay lại vẫn còn
+const draftKey = (appointmentId) => `exam-draft:${appointmentId}`;
+const SELECTED_KEY = 'doctor-selected';
 
 const isOnlinePatient =(patient) => Boolean(patient?.pre_notes?.includes('[ONLINE]')); // lịch đã dời có tiền tố trước [ONLINE]
 
@@ -117,7 +122,30 @@ export default function DoctorWorkspacePage() {
     setSelectedPatient(patient);
     setActiveTab('1'); setOpenScanId(null); setScanStatus({ count: 0, pending: false });
     form.resetFields();
+    const draft = loadState(draftKey(patient.id));
+    if (draft) form.setFieldsValue({ ...draft, follow_up_date: draft.follow_up_date ? dayjs(draft.follow_up_date) : undefined });
   };
+  // Lấy cả giá trị của tab chưa mở (getFieldsValue(true)) để không ghi đè mất phần nháp ở tab đó
+  const saveDraft = () => {
+    if (!selectedPatient?.id) return;
+    const v = form.getFieldsValue(true);
+    saveState(draftKey(selectedPatient.id), { ...v, follow_up_date: v.follow_up_date ? dayjs(v.follow_up_date).format('YYYY-MM-DD') : null });
+  };
+
+  // Đổi đơn bằng code (tự điền cách dùng, nút "Dùng" sản phẩm thay thế) không qua onValuesChange: lưu theo các trường đang theo dõi
+  useEffect(() => { saveDraft(); }, [watchedServices, watchedPackage, watchedPrescriptions]);
+
+  // Nhớ bệnh nhân đang mở; F5 xong tự mở lại (kèm bản nháp) nếu lịch vẫn còn trong danh sách hôm nay
+  // (chỉ ghi sau khi đã thử mở lại, nếu không lần render đầu với selectedPatient = null sẽ xóa mất mã đã nhớ)
+  const reopened = useRef(false);
+  useEffect(() => { if (reopened.current) saveState(SELECTED_KEY, selectedPatient?.id || null); }, [selectedPatient?.id]);
+  useEffect(() => {
+    if (reopened.current || !patients.length) return;
+    reopened.current = true;
+    const id = loadState(SELECTED_KEY);
+    const patient = id && patients.find((p) => p.id === id);
+    if (patient && !selectedPatient) handleSelectPatient(patient);
+  }, [patients]);
 
   // Mở hồ sơ chỉ để xem; bác sĩ bấm nút thì mới chuyển trạng thái, CSKH dựa vào đó để biết phòng đang có khách
   const changeExamState = async (action, status) => {
@@ -156,6 +184,7 @@ export default function DoctorWorkspacePage() {
         prescriptions: (values.prescriptions || []).filter(p => p?.product_id), // [{ product_id, quantity, usage }]
         safety_reason
       }, { headers: { 'Authorization': `Bearer ${token}` } });
+      saveState(draftKey(examId), null);
       message.success('Đã lưu Bệnh án! Đang chuyển ra màn hình Thu Ngân.');
       Modal.confirm({ title: 'Đã lưu bệnh án', content: 'In đơn thuốc / chỉ định điều trị để đưa khách?', okText: 'In đơn', cancelText: 'Để sau', icon: <PrinterOutlined />, onOk: () => openPrint('prescription', examId) });
       setSafetyPending(null); setSafetyReason('');
@@ -316,7 +345,7 @@ export default function DoctorWorkspacePage() {
               </div>
 
               <div className="flex-1 p-4 overflow-y-auto">
-                <Form form={form} layout="vertical" onFinish={submitWithScanCheck}>
+                <Form form={form} layout="vertical" onFinish={submitWithScanCheck} onValuesChange={saveDraft}>
                   <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
                   <Divider />
                   <div className="flex justify-end pb-4">

@@ -15,6 +15,7 @@ import { io } from 'socket.io-client';
 import { TaskProvider, NotificationBell, useTasks } from './Notifications';
 import HandbookChat from './HandbookChat';
 import { API_BASE, SOCKET_BASE } from '../config';
+import { clearWorkState } from '../utils/workState';
 
 const { Header, Sider, Content } = Layout;
 
@@ -98,6 +99,7 @@ function AdminLayoutInner() {
   const handleLogout = () => {
     sessionStorage.removeItem('admin_token');
     sessionStorage.removeItem('admin_user');
+    clearWorkState(); // bản nháp khám, ô Hỏi quy trình... của phiên này
     navigate('/login');
   };
 

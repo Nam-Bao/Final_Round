@@ -43,7 +43,7 @@ const buildRecord = async (profileId, authorization) => {
     ]).then(([d, e]) => [...d, ...e]),
     PatientSafety.findByPk(profileId, { raw: true }),
     examIds.length ? SafetyOverride.findAll({ where: { appointment_id: examIds }, raw: true }) : [],
-    examIds.length ? AiReviewLog.findAll({ where: { appointment_id: examIds }, order: [['createdAt', 'DESC']], raw: true }) : [],
+    examIds.length ? AiReviewLog.findAll({ where: { appointment_id: examIds }, attributes: { exclude: ['result'] }, order: [['createdAt', 'DESC']], raw: true }) : [],
     TreatmentSession.findAll({ where: { patient_profile_id: profileId, status: 'COMPLETED' }, include: [{ model: CustomerPackage, include: [{ model: TreatmentPackage, attributes: ['name'] }] }], raw: true, nest: true }),
     ServiceSession.findAll({ where: { patient_profile_id: profileId, status: 'COMPLETED' }, include: [{ model: SpaService, attributes: ['name'] }], raw: true, nest: true }),
     SpaService.findAll({ attributes: ['id', 'name'], raw: true }),

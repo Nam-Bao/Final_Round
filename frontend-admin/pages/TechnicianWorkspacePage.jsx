@@ -79,9 +79,7 @@ export default function TechnicianWorkspacePage() {
       );
       
       message.success(res.data.message || 'Đã hoàn thành ca làm! Khách hàng đã được xử lý.');
-      // Vật tư xuống dưới mức tồn tối thiểu: hệ thống đã tự gửi đề xuất nhập hàng cho quản lý
-      const low = res.data.materials?.low_stock || [];
-      if (low.length) message.warning(`Sắp hết: ${low.map((m) => `${m.name} (còn ${m.stock} ${m.unit})`).join(', ')}. Đã báo quản lý nhập hàng.`, 6);
+      // Không báo tồn kho / vật tư sắp hết cho KTV; hệ thống tự gửi đề xuất nhập hàng cho quản lý
       setSelectedCustomer(null);
       setUploadedImages([]);
       fetchQueues(); 

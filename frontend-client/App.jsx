@@ -78,6 +78,26 @@ async function chatConsent(method, sessionId, token, scopes) {
 
 const newChatSession = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
+// Cuộc trò chuyện lưu tạm trong sessionStorage: F5 vẫn còn, hỏi tiếp vẫn đủ ngữ cảnh và giữ phiên (quyền xem dữ liệu đã cho).
+// Đóng tab là mất (dữ liệu cá nhân không nằm lại trên máy dùng chung); chỉ khôi phục cho đúng tài khoản đã chat; đăng xuất thì xóa.
+const CHAT_STORE = 'glowskin_chat';
+const GREETING = { id: 1, sender: 'cs', text: 'Chào bạn! Kỹ thuật viên GlowSkin có thể giúp gì cho bạn hôm nay?' };
+const loadChat = (ownerId) => {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(CHAT_STORE) || 'null');
+    if (!s || s.owner !== ownerId || !Array.isArray(s.messages) || !s.sessionId) return null;
+    const messages = s.messages.filter((m) => !m.retry);
+    // F5 lúc đang chờ AI: câu hỏi cuối chưa có trả lời => nút Gửi lại. Đang nối với CSKH: kết nối đã ngắt
+    if (s.loading && messages[messages.length - 1]?.sender === 'user') {
+      messages.push({ id: Date.now(), sender: 'cs', isSystem: true, retry: true, text: 'Câu hỏi trước chưa có trả lời do trang đã tải lại.' });
+    }
+    if (s.mode === 'WAITING' || s.mode === 'HUMAN') {
+      messages.push({ id: Date.now() + 1, sender: 'cs', isSystem: true, text: 'Kết nối với nhân viên CSKH đã ngắt do trang tải lại. Bấm "Gặp bộ phận CSKH" để kết nối lại.' });
+    }
+    return { sessionId: s.sessionId, messages };
+  } catch { return null; }
+};
+
 // Nguồn chatbot trích dẫn [n]: bấm để mở trang tương ứng
 const PERSONAL_LABEL = { APPOINTMENTS: 'lịch hẹn', POINTS: 'Điểm GlowSkin', ORDERS: 'đơn hàng' };
 function ChatSources({ sources, personal, onNavigate }) {
@@ -137,21 +157,29 @@ function App() {
   const token = useAuthStore((state) => state.token);
 
   // Phiên chat AI: đổi khi đăng nhập / đăng xuất. consents: loại dữ liệu khách đã cho chatbot xem trong phiên
-  const chatSessionRef = useRef(newChatSession());
+  const [restored] = useState(() => loadChat(user?.id ?? null));
+  const chatSessionRef = useRef(restored?.sessionId || newChatSession());
   const [consents, setConsents] = useState([]);
 
-  const [messages, setMessages] = useState([
-    { id: 1, sender: 'cs', text: 'Chào bạn! Kỹ thuật viên GlowSkin có thể giúp gì cho bạn hôm nay?' }
-  ]);
+  const [messages, setMessages] = useState(restored?.messages || [GREETING]);
 
+  // Khôi phục sau F5: lấy lại quyền xem dữ liệu khách đã cho trong phiên (máy chủ giữ theo phiên)
   useEffect(() => {
+    if (!restored || !token) return;
+    fetch(`/api/ai/chat/consent?session_id=${encodeURIComponent(chatSessionRef.current)}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (b?.data) setConsents(b.data); }).catch(() => {});
+  }, []);
+
+  // Đổi tài khoản (đăng nhập / đăng xuất): phiên mới; đăng xuất thì xóa cuộc trò chuyện
+  const chatOwnerRef = useRef(user?.id ?? null);
+  useEffect(() => {
+    const owner = user?.id ?? null;
+    if (chatOwnerRef.current === owner) return;
+    chatOwnerRef.current = owner;
     chatSessionRef.current = newChatSession();
     setConsents([]);
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!user) {
-      setMessages([{ id: 1, sender: 'cs', text: 'Chào bạn! Kỹ thuật viên GlowSkin có thể giúp gì cho bạn hôm nay?' }]);
+    if (!owner) {
+      setMessages([GREETING]);
       setChatMode('AI');
       if (socket) {
         socket.disconnect();
@@ -159,7 +187,15 @@ function App() {
       }
       setCurrentSessionId(null);
     }
-  }, [user]);
+  }, [user?.id]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(CHAT_STORE, JSON.stringify({
+        owner: user?.id ?? null, sessionId: chatSessionRef.current, messages: messages.slice(-60), mode: chatMode, loading: isLoading,
+      }));
+    } catch { /* hết dung lượng: bỏ qua */ }
+  }, [messages, chatMode, isLoading, user?.id]);
 
   useEffect(() => {
     const handleOpenChat = () => {
@@ -301,6 +337,13 @@ function App() {
     }
   };
 
+  // Gửi lại câu hỏi bị bỏ dở do tải lại trang
+  const retryLast = () => {
+    const list = messages.filter((m) => !m.retry);
+    setMessages(list);
+    askAi(list);
+  };
+
   // Khách trả lời câu xin phép: đồng ý => lưu đồng ý rồi hỏi lại đúng câu đó; không đồng ý => chỉ chỗ tự xem
   const answerConsent = async (msg, agree) => {
     setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, consentAnswered: agree ? 'yes' : 'no' } : m)));
@@ -409,6 +452,9 @@ function App() {
                           <button className="btn btn-xs bg-white text-primary border-0" onClick={() => answerConsent(msg, true)}>Đồng ý cho xem</button>
                           <button className="btn btn-xs btn-ghost text-white border border-white/50" onClick={() => answerConsent(msg, false)}>Không đồng ý</button>
                         </div>
+                      )}
+                      {msg.retry && !isLoading && idx === messages.length - 1 && (
+                        <button className="btn btn-xs bg-white text-primary border-0 mt-2" onClick={retryLast}>Gửi lại</button>
                       )}
                       {msg.consentAnswered && <div className="text-xs opacity-80 mt-1">{msg.consentAnswered === 'yes' ? 'Bạn đã đồng ý.' : 'Bạn đã từ chối.'}</div>}
                     </div>
