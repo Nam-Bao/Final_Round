@@ -177,4 +177,9 @@ const syncSchema = async () => {
 const { watch } = require('../utils/notify');
 watch(ArticleSubmission, 'articles');
 
-module.exports = { sequelize, Article, ArticleSubmission, ArticleReview, Banner, Popup, ClinicInfo, syncSchema };
+// Nhật ký thao tác: ghi lại dữ liệu bị thêm / sửa / xóa trong mỗi request (utils/audit.js)
+const audit = require('../utils/audit');
+audit.trackSequelize(sequelize, { exclude: [] });
+const auditStore = audit.sequelizeStore(sequelize, DataTypes);
+
+module.exports = { auditStore, sequelize, Article, ArticleSubmission, ArticleReview, Banner, Popup, ClinicInfo, syncSchema };

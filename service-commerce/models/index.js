@@ -473,4 +473,9 @@ watch(GoodsReceipt, 'goods-receipts');
 watch(StockCount, 'stock-counts');
 watch(StockCountDraft, 'stock-count-draft');
 
-module.exports = { sequelize, Category, Product, ProductDetail, Cart, CartItem, Review, Order, OrderDetail, InventoryRequest, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, Supplier, PurchaseOrder, GoodsReceipt, StockCount, StockCountDraft, Promotion, UserAddress, SavedPromotion, PromotionUsage, OrderReturn };
+// Nhật ký thao tác: ghi lại dữ liệu bị thêm / sửa / xóa trong mỗi request (utils/audit.js)
+const audit = require('../utils/audit');
+audit.trackSequelize(sequelize, { exclude: ['Cart', 'CartItem', 'StockCountDraft'] });
+const auditStore = audit.sequelizeStore(sequelize, DataTypes);
+
+module.exports = { auditStore, sequelize, Category, Product, ProductDetail, Cart, CartItem, Review, Order, OrderDetail, InventoryRequest, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, Supplier, PurchaseOrder, GoodsReceipt, StockCount, StockCountDraft, Promotion, UserAddress, SavedPromotion, PromotionUsage, OrderReturn };

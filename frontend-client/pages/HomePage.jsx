@@ -46,7 +46,7 @@ export default function HomePage() {
       <HomeBanner fallback={
       <section className="bg-gradient-to-br from-primary/10 via-base-100 to-teal-50 rounded-3xl border border-base-200 px-5 py-8 md:px-14 md:py-16">
         <div className="max-w-3xl">
-          <span className="badge badge-primary badge-outline font-semibold mb-4">Phòng khám da liễu O2O</span>
+          <span className="badge badge-primary badge-outline font-semibold mb-4">Phòng khám da liễu GlowSkin</span>
           <h1 className="text-[1.75rem] md:text-5xl font-extrabold text-secondary leading-tight">
             Chăm sóc da chuẩn y khoa, <span className="text-primary">từ online đến phòng khám</span>
           </h1>

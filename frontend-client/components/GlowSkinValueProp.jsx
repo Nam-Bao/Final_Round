@@ -34,7 +34,7 @@ const ADVANTAGES = [
   {
     num: '3',
     icon: ShieldCheck,
-    title: 'Giải Pháp Khép Kín O2O',
+    title: 'Giải Pháp Khép Kín',
     desc: 'Kết hợp đồng bộ giữa điều trị chuyên sâu tại phòng khám và routine chăm sóc phục hồi chuẩn y khoa tại nhà qua hệ sinh thái GlowSkin.',
   },
 ];
@@ -123,7 +123,7 @@ export default function GlowSkinValueProp() {
 
           <div className="relative z-10 max-w-3xl mx-auto text-center space-y-4 mb-10">
             <p className="text-base md:text-lg text-slate-200 font-normal leading-relaxed">
-              Thấu hiểu những rào cản và nỗi âu lo khi điều trị da, <strong className="text-teal-300 font-semibold">GlowSkin O2O</strong> kết hợp phân tích thông minh từ AI cùng kinh nghiệm lâm sàng của đội ngũ Bác sĩ chuyên khoa, mang đến giải pháp điều trị cá nhân hóa, chuẩn y khoa và minh bạch nhất.
+              Thấu hiểu những rào cản và nỗi âu lo khi điều trị da, <strong className="text-teal-300 font-semibold">GlowSkin</strong> kết hợp phân tích thông minh từ AI cùng kinh nghiệm lâm sàng của đội ngũ Bác sĩ chuyên khoa, mang đến giải pháp điều trị cá nhân hóa, chuẩn y khoa và minh bạch nhất.
             </p>
           </div>
 
@@ -137,7 +137,7 @@ export default function GlowSkinValueProp() {
         <div className="text-center max-w-3xl mx-auto mb-14">
           <h2 className="text-2xl md:text-4xl font-extrabold text-secondary leading-snug">
             GlowSkin Tiên Phong Mô Hình <br />
-            <span className="text-primary">"Chăm Sóc Da Liễu O2O Chuẩn Y Khoa"</span>
+            <span className="text-primary">"Chăm Sóc Da Liễu Chuẩn Y Khoa"</span>
           </h2>
           <p className="text-sm md:text-base text-base-content/70 mt-3">
             Cam kết 100% khách hàng nhận được 3 giá trị thực chất, xóa bỏ mọi rào cản khi điều trị da mụn và tổn thương.

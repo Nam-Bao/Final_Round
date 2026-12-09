@@ -159,6 +159,8 @@ exports.checkout = async (req, res) => {
 
   const t = await sequelize.transaction();
 
+  // Lỗi do dữ liệu khách (hết hàng, mã không hợp lệ...) => 400, không phải lỗi máy chủ
+  const reject = (msg) => Object.assign(new Error(msg), { status: 400 });
   try {
     let total_amount = 0;
     let voucher_base = 0; // voucher không cộng dồn với khuyến mãi online: chỉ tính trên sản phẩm đang bán giá thường
@@ -166,7 +168,7 @@ exports.checkout = async (req, res) => {
 
     for (const item of cartItems) {
       if (item.Product.stock_quantity < item.quantity) {
-        throw new Error(`Sản phẩm ${item.Product.name} không đủ số lượng`);
+        throw reject(`Sản phẩm ${item.Product.name} không đủ số lượng`);
       }
       // Giá online (đã tính khuyến mãi đang chạy) do server tự tính, không tin giá phía trình duyệt.
       // Trả bằng điểm: tính theo giá niêm yết, không áp khuyến mãi => không phải hàng khuyến mãi
@@ -181,7 +183,7 @@ exports.checkout = async (req, res) => {
         // Trừ tồn kho CÓ ĐIỀU KIỆN (2 khách đặt cùng lúc thì người sau không trừ được, tồn kho không âm),
         // xuất lô hết hạn trước bán trước và ghi lại lô đã xuất
         lot_allocations: await takeStock(item.Product, item.quantity, t).catch((e) => {
-          throw new Error(e.status ? `${e.message}, vui lòng cập nhật giỏ` : e.message);
+          throw e.status ? reject(`${e.message}, vui lòng cập nhật giỏ`) : e;
         }),
       });
     }
@@ -193,16 +195,16 @@ exports.checkout = async (req, res) => {
       // Kiểm tra mã đầy đủ như API /promotions/apply (trước đây checkout bỏ qua hạn dùng, giới hạn lượt, phạm vi áp dụng)
       const promo = await Promotion.findOne({ where: { code: String(promotion_code).toUpperCase(), status: 'ACTIVE' }, transaction: t, lock: t.LOCK.UPDATE });
       const now = new Date();
-      if (!promo || promo.visibility === 'INTERNAL') throw new Error('Mã giảm giá không tồn tại hoặc đã bị khóa'); // mã nội bộ chỉ nhân viên áp
-      if (promo.start_date && now < new Date(promo.start_date)) throw new Error('Mã này chưa đến thời gian áp dụng');
-      if (promo.end_date && now > new Date(promo.end_date)) throw new Error('Mã này đã hết hạn');
-      if (promo.usage_limit != null && Number(promo.used_count || 0) >= Number(promo.usage_limit)) throw new Error('Mã này đã hết lượt sử dụng');
-      if (!['ALL', 'PRODUCT'].includes(promo.applicable_scope)) throw new Error('Mã này không áp dụng cho đơn mỹ phẩm');
-      if (voucher_base <= 0) throw new Error('Mã giảm giá không áp dụng cho sản phẩm đang khuyến mãi');
-      if (voucher_base < Number(promo.min_order_value || 0)) throw new Error('Giá trị sản phẩm không khuyến mãi chưa đạt mức tối thiểu để dùng mã');
+      if (!promo || promo.visibility === 'INTERNAL') throw reject('Mã giảm giá không tồn tại hoặc đã bị khóa'); // mã nội bộ chỉ nhân viên áp
+      if (promo.start_date && now < new Date(promo.start_date)) throw reject('Mã này chưa đến thời gian áp dụng');
+      if (promo.end_date && now > new Date(promo.end_date)) throw reject('Mã này đã hết hạn');
+      if (promo.usage_limit != null && Number(promo.used_count || 0) >= Number(promo.usage_limit)) throw reject('Mã này đã hết lượt sử dụng');
+      if (!['ALL', 'PRODUCT'].includes(promo.applicable_scope)) throw reject('Mã này không áp dụng cho đơn mỹ phẩm');
+      if (voucher_base <= 0) throw reject('Mã giảm giá không áp dụng cho sản phẩm đang khuyến mãi');
+      if (voucher_base < Number(promo.min_order_value || 0)) throw reject('Giá trị sản phẩm không khuyến mãi chưa đạt mức tối thiểu để dùng mã');
 
       const isUsed = await PromotionUsage.findOne({ where: { customer_id, promotion_id: promo.id }, transaction: t });
-      if (isUsed) throw new Error('Bạn đã dùng mã này');
+      if (isUsed) throw reject('Bạn đã dùng mã này');
 
       discount_amount = promo.discount_type === 'PERCENTAGE'
         ? Math.min((voucher_base * Number(promo.discount_value)) / 100, Number(promo.max_discount) || Infinity)
@@ -251,7 +253,7 @@ exports.checkout = async (req, res) => {
 
   } catch (error) {
     if (!t.finished) await t.rollback();
-    return pointsFail(res, error, 500, 'Lỗi thanh toán');
+    return pointsFail(res, error, error.status || 500, 'Lỗi thanh toán');
   }
 };
 

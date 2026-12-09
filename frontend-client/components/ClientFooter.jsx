@@ -5,7 +5,7 @@ import { SOCIAL_LINKS, HOTLINE, HOTLINE_DISPLAY, ZALO_URL, WORKING_HOURS, CONSUL
 
 const LINK_GROUPS = [
   {
-    title: 'Dịch vụ O2O',
+    title: 'Dịch vụ',
     links: [
       ['/sang-loc-da', 'Sàng lọc da AI'],
       ['/booking', 'Khám Bác sĩ online'],
@@ -35,7 +35,7 @@ export default function ClientFooter() {
         <div className="col-span-2 lg:col-span-4 space-y-4">
           <Link to="/" className="inline-flex items-center gap-2 text-xl font-bold text-primary">
             <span className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center"><Sparkles className="w-5 h-5" /></span>
-            GlowSkin O2O
+            GlowSkin
           </Link>
           <p className="text-sm text-base-content/70 leading-relaxed max-w-sm">
             Phòng khám da liễu kết hợp online và tại chỗ: sàng lọc da bằng AI, bác sĩ tư vấn phác đồ và dược mỹ phẩm chính hãng giao tận nơi.
@@ -107,7 +107,7 @@ export default function ClientFooter() {
       {/* Chính sách + bản quyền */}
       <div className="border-t border-base-300 bg-white/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col-reverse md:flex-row items-center justify-between gap-2 text-xs text-base-content/60">
-          <p className="text-center">© 2026 GlowSkin O2O Platform. Đồ án Hệ thống thông tin.</p>
+          <p className="text-center">© 2026 Phòng khám da liễu GlowSkin. Đồ án Hệ thống thông tin.</p>
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-1 font-medium">
             <Link to="/chinh-sach" className="hover:text-primary">Chính sách & Quy định</Link>
             <Link to="/chinh-sach#hoan-tra" className="hover:text-primary">Hoàn / trả hàng</Link>

@@ -7,7 +7,7 @@ import {
   PercentageOutlined, DownOutlined, UpOutlined, SendOutlined, MessageOutlined, RollbackOutlined, FileTextOutlined, FieldTimeOutlined, MenuOutlined, WalletOutlined, AccountBookOutlined,
   SettingOutlined, ShopOutlined, HeartOutlined, InboxOutlined, NotificationOutlined, MedicineBoxOutlined, IdcardOutlined, CustomerServiceOutlined, ShoppingCartOutlined, VideoCameraOutlined,
   SafetyOutlined, AuditOutlined, ScanOutlined, PaperClipOutlined, FilePdfOutlined, LoadingOutlined,
-  MailOutlined, RobotOutlined, CloseOutlined,
+  MailOutlined, RobotOutlined, CloseOutlined, HistoryOutlined,
 } from '@ant-design/icons';
 import { useNavigate, Outlet, useLocation, Navigate } from 'react-router-dom';
 import axios from 'axios';
@@ -311,6 +311,7 @@ function AdminLayoutInner() {
         { key: '/users', icon: <UserOutlined />, label: 'Quản lý người dùng' },
         { key: '/staff-records', icon: <IdcardOutlined />, label: 'Hồ sơ nhân sự' },
         { key: '/email-logs', icon: <MailOutlined />, label: 'Lịch sử email' },
+        { key: '/audit-logs', icon: <HistoryOutlined />, label: 'Nhật ký thao tác' },
       ]],
       ['Dịch vụ', <HeartOutlined />, [{ key: '/consultations', icon: <VideoCameraOutlined />, label: 'Tư vấn chuyên gia' }]],
       ['Kho hàng', <InboxOutlined />, [
@@ -332,6 +333,7 @@ function AdminLayoutInner() {
         { key: '/schedule', icon: <ScheduleOutlined />, label: 'Lịch làm việc' },
         { key: '/attendance-management', icon: <FieldTimeOutlined />, label: 'Chấm công nhân viên' },
         { key: '/staff-records', icon: <IdcardOutlined />, label: 'Hồ sơ nhân sự' },
+        { key: '/audit-logs', icon: <HistoryOutlined />, label: 'Nhật ký thao tác' },
       ]],
       ['Lương', <WalletOutlined />, [
         { key: '/salary-rates', icon: <AccountBookOutlined />, label: 'Mức lương ca' },
@@ -427,14 +429,14 @@ function AdminLayoutInner() {
       {isMobile ? (
         <Drawer open={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} placement="left" size={260} closable={false}
           styles={{ body: { padding: 0 } }}>
-          <div className="h-14 flex items-center px-6 font-bold text-xl text-blue-600 border-b">O2O ADMIN</div>
+          <div className="h-14 flex items-center px-6 font-bold text-xl text-blue-600 border-b">GLOWSKIN ADMIN</div>
           <Menu theme="light" mode="inline" selectedKeys={[location.pathname]} items={menuItems} openKeys={openKeys} onOpenChange={setOpenKeys}
             onClick={(e) => { setMobileMenuOpen(false); handleMenuClick(e); }} className="!border-e-0" />
         </Drawer>
       ) : (
         <Sider trigger={null} collapsible collapsed={collapsed} theme="light" className="shadow-md">
           <div className="h-16 flex items-center justify-center font-bold text-xl text-blue-600 border-b">
-            {collapsed ? 'O2O' : 'O2O ADMIN'}
+            {collapsed ? 'GS' : 'GLOWSKIN ADMIN'}
           </div>
           {/* Thu gọn: nhóm hiện dạng menu bật ra khi rê chuột, không giữ trạng thái mở */}
           <Menu theme="light" mode="inline" selectedKeys={[location.pathname]} items={menuItems} onClick={handleMenuClick}
@@ -448,7 +450,7 @@ function AdminLayoutInner() {
             <Button type="text" onClick={() => (isMobile ? setMobileMenuOpen(true) : setCollapsed(!collapsed))}
               icon={isMobile ? <MenuOutlined /> : collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               className={`${isMobile ? '!w-14 !h-14' : 'w-16 h-16'} text-lg`} />
-            {isMobile && <span className="font-bold text-blue-600 text-lg">O2O ADMIN</span>}
+            {isMobile && <span className="font-bold text-blue-600 text-lg">GLOWSKIN ADMIN</span>}
           </div>
           <div className="flex items-center gap-1">
           <NotificationBell />

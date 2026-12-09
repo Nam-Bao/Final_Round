@@ -216,4 +216,9 @@ ChatMessage.belongsTo(ChatSession, { foreignKey: 'session_id' });
 
 // Đồng bộ bảng được gọi 1 lần duy nhất trong index.js (trước đây gọi ở cả 2 nơi)
 
-module.exports = { EmailLog, WalkInClaim, sequelize, User, Profile, DoctorProfile, EmployeeRecord, PatientProfile, Attendance, MedicalRecord, ChatSession, ChatMessage };
+// Nhật ký thao tác: ghi lại dữ liệu bị thêm / sửa / xóa trong mỗi request (utils/audit.js)
+const audit = require('../utils/audit');
+audit.trackSequelize(sequelize, { exclude: ['EmailLog', 'ChatSession', 'ChatMessage'] });
+const auditStore = audit.sequelizeStore(sequelize, DataTypes);
+
+module.exports = { auditStore, EmailLog, WalkInClaim, sequelize, User, Profile, DoctorProfile, EmployeeRecord, PatientProfile, Attendance, MedicalRecord, ChatSession, ChatMessage };
