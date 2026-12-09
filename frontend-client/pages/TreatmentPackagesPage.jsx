@@ -173,7 +173,7 @@ export default function TreatmentPackagesPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-10">
-      <h1 className="text-2xl font-bold flex items-center gap-2"><Layers className="text-primary" /> Lộ Trình Trị Liệu O2O</h1>
+      <h1 className="text-2xl font-bold flex items-center gap-2"><Layers className="text-primary" /> Lộ Trình Trị Liệu</h1>
 
       {loadError ? (
         <div className="alert alert-error">{loadError}</div>

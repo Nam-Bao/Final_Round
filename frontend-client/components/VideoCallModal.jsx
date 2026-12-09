@@ -84,7 +84,7 @@ const VideoCallModal = ({ appointmentId, userName, isOpen, onClose, kind = 'appo
             </span>
             <div>
               <h3 className="font-bold text-lg text-base-content">
-                {isConsult ? 'Phòng Tư Vấn Chuyên Gia - GlowSkin O2O' : 'Phòng Khám Da Liễu Từ Xa - GlowSkin O2O'}
+                {isConsult ? 'Phòng Tư Vấn Chuyên Gia - GlowSkin' : 'Phòng Khám Da Liễu Từ Xa - GlowSkin'}
               </h3>
               <p className="text-xs text-base-content/60">{isConsult ? 'Mã lịch tư vấn' : 'Mã lịch hẹn'}: #{String(appointmentId).slice(0, 8).toUpperCase()}</p>
             </div>

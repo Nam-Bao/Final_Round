@@ -13,6 +13,7 @@ const medicalRecordRoutes = require('./routes/medical-record.route.js');
 
 
 const app = express();
+app.set('trust proxy', 'loopback'); // tin X-Forwarded-For từ gateway chạy cùng máy => req.ip là IP thật của khách
 const PORT = Number(process.env.PORT) || 4001;
 
 // Khởi tạo HTTP Server và Socket.io
@@ -29,6 +30,13 @@ require('./chat.socket.js')(io);
 // Email nội bộ có thể kèm file PDF (đơn đặt hàng gửi nhà cung cấp) => giới hạn riêng 5mb
 app.use('/internal', express.json({ limit: '5mb' }));
 app.use(express.json());
+// Nhật ký thao tác: ghi ai đã thêm / sửa / xóa dữ liệu gì và các lần đăng nhập (utils/audit.js)
+const { verifyToken, authorizeRoles } = require('./middlewares/auth.middleware');
+const audit = require('./utils/audit');
+const { auditStore } = require('./models');
+const auditGuard = [verifyToken, authorizeRoles('GEN_MANAGER', 'ADMIN')];
+app.use(audit.middleware({ service: 'identity', write: auditStore.write, loginPath: '/auth/login', ...require('./utils/auditLabels') }));
+app.use('/audit-logs', audit.router(express, auditStore, auditGuard));
 // Thông báo real-time cho trang quản trị (namespace /notify + POST /notify/emit cho các service)
 require('./notify.socket.js')(io, app);
 app.use('/auth', authRoute);
@@ -54,6 +62,7 @@ server.listen(PORT, async () => {
     const alter = process.env.DB_SYNC_ALTER === 'true';
     if (alter) console.warn('⚠️  DB_SYNC_ALTER=true: đang cập nhật cấu trúc bảng theo model');
     await sequelize.sync({ alter });
+    await auditStore.protect(); // nhật ký thao tác chỉ được thêm, không sửa / xóa
     // sync thường không thêm cột vào bảng đã có => tự thêm cột tệp đính kèm cho chat
     await sequelize.query('ALTER TABLE "ChatMessages" ADD COLUMN IF NOT EXISTS "attachments" JSONB');
     await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "reset_password_attempts" INTEGER DEFAULT 0');

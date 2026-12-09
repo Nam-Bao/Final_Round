@@ -16,6 +16,7 @@ const aiAnalysisSchema = new mongoose.Schema(
       image_size: { width: Number, height: Number },
       inflammatory_count: Number,
       quality: mongoose.Schema.Types.Mixed,
+      pose: mongoose.Schema.Types.Mixed, // hướng mặt đo được { pose, yaw, score }: khách chọn "vẫn phân tích" thì biết ảnh có đúng ô không
     }],
     provider: { type: String, required: true },
     status: { type: String, enum: ['success', 'failed', 'deleted'], default: 'success' },

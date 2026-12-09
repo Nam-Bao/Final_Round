@@ -33,7 +33,7 @@ export default function RegisterPage() {
     <div className="flex h-screen items-center justify-center bg-base-200">
       <div className="card w-full max-w-96 bg-base-100 shadow-xl">
         <div className="card-body">
-          <h2 className="card-title text-2xl font-bold justify-center mb-4">Đăng Ký O2O</h2>
+          <h2 className="card-title text-2xl font-bold justify-center mb-4">Đăng Ký Tài Khoản</h2>
           {error && <div className="alert alert-error py-2 text-sm">{error}</div>}
           
           <form onSubmit={handleSubmit}>

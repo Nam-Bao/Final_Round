@@ -46,7 +46,7 @@ export default function AdminLoginPage() {
     <div className="flex h-screen items-center justify-center bg-gray-100">
       <Card className="w-[400px] shadow-lg rounded-2xl" bordered={false}>
         <div className="text-center mb-6">
-          <h2 className="text-2xl font-bold text-gray-800">O2O Workspace</h2>
+          <h2 className="text-2xl font-bold text-gray-800">GlowSkin Workspace</h2>
           <p className="text-gray-500">Cổng Đăng Nhập Dành Cho Nhân Viên</p>
         </div>
 

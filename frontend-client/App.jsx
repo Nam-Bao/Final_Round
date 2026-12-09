@@ -433,7 +433,7 @@ function App() {
               <div className="bg-primary text-white p-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:pt-3 flex justify-between items-center shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="avatar online"><div className="w-8 rounded-full bg-white text-primary flex items-center justify-center font-bold">CS</div></div>
-                  <span className="font-bold text-sm">GlowSkin O2O</span>
+                  <span className="font-bold text-sm">GlowSkin</span>
                 </div>
                 <button onClick={() => setIsChatOpen(false)} className="btn btn-ghost btn-sm btn-circle text-white" aria-label="Đóng khung chat"><X className="w-5 h-5" /></button>
               </div>

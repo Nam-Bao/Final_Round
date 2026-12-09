@@ -23,8 +23,16 @@ const app = express();
 const PORT = process.env.PORT || 4003;
 
 // Middleware bắt buộc
+app.set('trust proxy', 'loopback'); // tin X-Forwarded-For từ gateway chạy cùng máy => req.ip là IP thật của khách
 app.use(cors());
 app.use(express.json());
+// Nhật ký thao tác: ghi ai đã thêm / sửa / xóa dữ liệu gì (utils/audit.js); quản lý xem qua GET /audit-logs
+const { verifyToken, authorizeRoles } = require('./middlewares/auth.middleware');
+const audit = require('./utils/audit');
+const { auditStore } = require('./models');
+const auditGuard = [verifyToken, authorizeRoles('GEN_MANAGER', 'ADMIN')];
+app.use(audit.middleware({ service: 'commerce', write: auditStore.write, stripPrefix: '/api/commerce', ...require('./utils/auditLabels') }));
+app.use(['/api/commerce/audit-logs', '/audit-logs'], audit.router(express, auditStore, auditGuard));
 
 // 1. Mount đường dẫn có tiền tố chuẩn O2O Gateway (/api/commerce/...)
 app.use('/api/commerce/categories', categoryRoute);
@@ -67,6 +75,7 @@ app.listen(PORT, async() => {
           END IF;
         END $$;`);
         await sequelize.sync({ alter });
+        await auditStore.protect(); // nhật ký thao tác chỉ được thêm, không sửa / xóa
         // Nhập hàng theo lô (cột mới cho DB cũ): NSX / HSD theo lô, lô ghi nhà cung cấp / đơn đặt hàng / biên bản,
         // lô mỹ phẩm hết hạn tách khỏi hàng bán, dòng đơn ghi lô đã xuất
         await sequelize.query('ALTER TABLE "Products" ALTER COLUMN "start_date" DROP NOT NULL, ALTER COLUMN "end_date" DROP NOT NULL');

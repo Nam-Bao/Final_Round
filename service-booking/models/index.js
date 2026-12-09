@@ -723,8 +723,13 @@ watch(TreatmentSession, 'sessions');
 watch(ServiceSession, 'sessions');
 for (const m of [SafetyRule, SafetyRuleReview, SafetySource, SafetyTarget]) watch(m, 'safety-rules');
 
+// Nhật ký thao tác: ghi lại dữ liệu bị thêm / sửa / xóa trong mỗi request (utils/audit.js)
+const audit = require('../utils/audit');
+audit.trackSequelize(sequelize, { exclude: ['AttendanceQr'] });
+const auditStore = audit.sequelizeStore(sequelize, DataTypes);
+
 module.exports = {
-    sequelize,
+    auditStore, sequelize,
     PointTransaction,
     SafetySource, SafetyTarget, SafetyRule, SafetyRuleReview, SafetyRuleEvent, AiReviewLog,
     TreatmentPackage,

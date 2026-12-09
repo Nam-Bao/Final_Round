@@ -12,9 +12,15 @@ const reviewRoutes = require('./routes/review.route');
 const app = express();
 const PORT = Number(process.env.PORT) || 4002;
 
-
-
+app.set('trust proxy', 'loopback'); // tin X-Forwarded-For từ gateway chạy cùng máy => req.ip là IP thật của khách
 app.use(express.json());
+// Nhật ký thao tác: ghi ai đã thêm / sửa / xóa dữ liệu gì (utils/audit.js); quản lý xem qua GET /audit-logs
+const { verifyToken, authorizeRoles } = require('./middlewares/auth.middleware');
+const audit = require('./utils/audit');
+const { auditStore } = require('./models');
+const auditGuard = [verifyToken, authorizeRoles('GEN_MANAGER', 'ADMIN')];
+app.use(audit.middleware({ service: 'booking', write: auditStore.write, ...require('./utils/auditLabels') }));
+app.use('/audit-logs', audit.router(express, auditStore, auditGuard));
 app.use('/packages', packageRoute);
 app.use('/shifts', shiftRoute);
 app.use('/appointments', appointmentRoute);
@@ -65,6 +71,7 @@ app.listen(PORT, async() => {
           END IF;
         END $$;`);
         await sequelize.sync({ alter });
+        await auditStore.protect(); // nhật ký thao tác chỉ được thêm, không sửa / xóa
         // sync thường không thêm cột vào bảng đã có => tự bổ sung cột mới cho DB cũ
         await sequelize.query('ALTER TABLE "Invoices" ADD COLUMN IF NOT EXISTS "breakdown" JSONB');
         const added = await require('./models').addMissingColumns();

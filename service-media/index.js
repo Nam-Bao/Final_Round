@@ -8,6 +8,13 @@ const app = express();
 app.set('trust proxy', 'loopback'); // tin X-Forwarded-For từ gateway chạy cùng máy => req.ip là IP thật của khách
 app.use(cors());
 app.use(express.json());
+// Nhật ký thao tác: ghi ai đã thêm / sửa / xóa dữ liệu gì (utils/audit.js); quản lý xem qua GET /audit-logs
+const { verifyToken, authorizeRoles } = require('./middlewares/auth.middleware');
+const audit = require('./utils/audit');
+const { auditStore } = require('./models');
+const auditGuard = [verifyToken, authorizeRoles('GEN_MANAGER', 'ADMIN')];
+app.use(audit.middleware({ service: 'media', write: auditStore.write, ...require('./utils/auditLabels') }));
+app.use('/audit-logs', audit.router(express, auditStore, auditGuard));
 
 const uploadRoutes = require('./routes/upload.route.js');
 const newsRoutes = require('./routes/news.route.js');
@@ -30,6 +37,7 @@ app.listen(PORT, async () => {
     if (alter) await sequelize.sync({ alter });
     // Tạo bảng còn thiếu + thêm cột mới vào bảng cũ (không xóa / sửa cột nào)
     const added = await syncSchema();
+    await auditStore.protect(); // nhật ký thao tác chỉ được thêm, không sửa / xóa
     if (added.length) console.log(`➕ Đã thêm cột mới: ${added.join(', ')}`);
     console.log('✅ Đã kết nối media_db và đồng bộ bảng tin tức, banner, popup!');
   } catch (error) {

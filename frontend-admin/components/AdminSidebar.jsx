@@ -8,7 +8,7 @@ export default function AdminSidebar() {
   return (
     <Sider theme="light" className="shadow-md">
       <div className="h-16 flex items-center justify-center font-bold text-lg text-blue-600 border-b">
-        O2O ADMIN
+        GLOWSKIN ADMIN
       </div>
       <Menu
         mode="inline"

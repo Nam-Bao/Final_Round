@@ -25,7 +25,7 @@ export default function AboutPage() {
       <section className="bg-secondary text-white rounded-3xl p-5 md:p-12 space-y-8">
         <div className="max-w-3xl space-y-3">
           <span className="badge badge-outline text-teal-300 border-teal-300">Về GlowSkin</span>
-          <h1 className="text-3xl md:text-4xl font-extrabold leading-tight">Phòng khám da liễu theo mô hình O2O</h1>
+          <h1 className="text-3xl md:text-4xl font-extrabold leading-tight">Phòng khám da liễu GlowSkin</h1>
           <p className="text-slate-200 leading-relaxed">
             GlowSkin kết nối trải nghiệm trực tuyến (sàng lọc AI, khám online, mua dược mỹ phẩm) với điều trị tại phòng khám,
             để khách hàng được bác sĩ theo dõi xuyên suốt từ lúc soi da đến khi chăm sóc tại nhà.

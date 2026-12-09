@@ -92,6 +92,8 @@ const login = async (req, res) => {
     
     // Cùng 1 thông báo cho "sai email" và "sai mật khẩu" để không lộ email nào đã đăng ký
     const isMatch = user ? await bcrypt.compare(password, user.password_hash) : false;
+    // Nhật ký thao tác ghi lần đăng nhập (cả thất bại) vào đúng tài khoản (utils/audit.js)
+    if (user) res.locals.auditActor = { id: user.id, role: user.role };
     if (!isMatch) {
       return res.status(401).json({ message: 'Email hoặc mật khẩu không chính xác' });
     }

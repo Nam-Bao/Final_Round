@@ -12,6 +12,12 @@ app.set('trust proxy', 'loopback'); // tin X-Forwarded-For từ gateway chạy c
 app.use(cors());
 app.use(express.json({ limit: '1mb' })); // AI rà soát đơn nhận kèm danh mục sản phẩm
 app.use(express.urlencoded({ extended: true }));
+// Nhật ký thao tác (utils/audit.js): MongoDB không bắt được thay đổi từng trường => ghi các thao tác có trong danh sách nhãn
+const { verifyToken, authorizeRoles } = require('./middlewares/auth.middleware');
+const audit = require('./utils/audit');
+const auditStore = audit.mongooseStore(mongoose);
+app.use(audit.middleware({ service: 'ai', write: auditStore.write, onlyLabeled: true, ...require('./utils/auditLabels') }));
+app.use('/audit-logs', audit.router(express, auditStore, [verifyToken, authorizeRoles('GEN_MANAGER', 'ADMIN')]));
 
 app.use('/', aiRoutes);
 
