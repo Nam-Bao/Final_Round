@@ -216,7 +216,7 @@ export default function MyConsultations() {
         onClose={() => { setVideoId(null); fetchList(); }}
         userName={user?.Profile?.full_name || user?.full_name || 'Khách hàng GlowSkin'}
       />
-      {rescheduling && <RescheduleModal title={`Đổi lịch tư vấn với ${rescheduling.expert_name}`} onClose={() => setRescheduling(null)} fetchSlots={fetchSlots} onSubmit={handleReschedule} />}
+      {rescheduling && <RescheduleModal title={`Đổi lịch tư vấn với ${rescheduling.expert_name}`} liveTopic="consultations" onClose={() => setRescheduling(null)} fetchSlots={fetchSlots} onSubmit={handleReschedule} />}
       <ReviewModal
         isOpen={!!reviewing}
         title="Đánh giá chuyên gia tư vấn"

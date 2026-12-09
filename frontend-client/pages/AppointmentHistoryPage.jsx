@@ -253,7 +253,7 @@ export default function AppointmentHistoryPage() {
       </h1>
 
       <MyConsultations />
-      {reschedulingApt && <RescheduleModal title="Đổi lịch khám" onClose={() => setReschedulingApt(null)} fetchSlots={fetchRescheduleSlots} onSubmit={handleReschedule} />}
+      {reschedulingApt && <RescheduleModal title="Đổi lịch khám" liveTopic="appointments" onClose={() => setReschedulingApt(null)} fetchSlots={fetchRescheduleSlots} onSubmit={handleReschedule} />}
 
       {apts.length === 0 ? (
         <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 shadow-sm">

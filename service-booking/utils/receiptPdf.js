@@ -83,6 +83,7 @@ const buildDoc = (d) => {
       columns: [
         { text: [{ text: 'Khách hàng: ', color: '#444' }, { text: d.patient?.name || '—', bold: true }] },
         { text: [{ text: 'Điện thoại: ', color: '#444' }, d.patient?.phone || '—'] },
+        { text: [{ text: 'Mã hồ sơ: ', color: '#444' }, { text: d.patient?.record_code || '—', bold: true }] },
       ], fontSize: 9.5,
     },
     showAccount ? { text: [{ text: 'Chủ tài khoản: ', color: '#444' }, `${d.account.name}${d.patient?.relationship ? ` (người khám: ${d.patient.relationship})` : ''}`], fontSize: 9.5 } : null,

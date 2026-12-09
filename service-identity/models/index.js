@@ -125,7 +125,10 @@ const PatientProfile = sequelize.define('PatientProfile', {
   relationship: { type: DataTypes.STRING, defaultValue: 'Bản thân' }, // Ví dụ: Bản thân, Con cái, Bố/mẹ...
   phone: { type: DataTypes.STRING },
   dob: { type: DataTypes.DATEONLY },
-  gender: { type: DataTypes.ENUM('MALE', 'FEMALE', 'OTHER') }
+  gender: { type: DataTypes.ENUM('MALE', 'FEMALE', 'OTHER') },
+  // Mã hồ sơ cố định (BN000123) in trên phiếu thanh toán, đơn thuốc, kết quả khám để tra cứu tại quầy.
+  // DB tự cấp theo sequence khi tạo hồ sơ (xem index.js), không nhận giá trị từ client.
+  record_code: { type: DataTypes.STRING(12), unique: true }
 });
 
 // 4. Bảng Attendances (Chấm công nhân viên)

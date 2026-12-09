@@ -23,7 +23,7 @@ const printInfo = async (req, res) => {
     const appointmentId = ids([req.body?.appointment_id])[0];
     const [users, patients, record] = await Promise.all([
       userIds.length ? User.findAll({ where: { id: { [Op.in]: userIds } }, attributes: ['id', 'email', 'role'], include: [{ model: Profile, attributes: ['full_name', 'phone', 'dob', 'gender'] }, { model: DoctorProfile, attributes: ['title', 'specialty', 'license_number'] }] }) : [],
-      patientIds.length ? PatientProfile.findAll({ where: { id: { [Op.in]: patientIds } }, attributes: ['id', 'user_id', 'full_name', 'phone', 'dob', 'gender', 'relationship'] }) : [],
+      patientIds.length ? PatientProfile.findAll({ where: { id: { [Op.in]: patientIds } }, attributes: ['id', 'user_id', 'full_name', 'phone', 'dob', 'gender', 'relationship', 'record_code'] }) : [],
       appointmentId ? MedicalRecord.findOne({ where: { appointment_id: appointmentId }, attributes: ['symptoms', 'diagnosis', 'doctor_notes', 'follow_up_date', 'exam_date'], order: [['createdAt', 'DESC']] }) : null,
     ]);
     res.json({

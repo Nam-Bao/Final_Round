@@ -1278,18 +1278,24 @@ const createWalkIn = async (req, res) => {
     if (!profile) throw new WalkInError('Hồ sơ người khám không hợp lệ');
 
     const today = dayjs().format('YYYY-MM-DD');
-    const open = await Appointment.findOne({
-      where: { patient_profile_id, appointment_date: today, status: { [Op.in]: ['PENDING', 'CONFIRMED', 'CHECK_IN', 'WAITING', 'IN_PROGRESS'] } }, raw: true,
-    });
-    if (open) {
-      throw new WalkInError(open.status === 'CHECK_IN' ? 'Khách đã có trong danh sách chờ' : `Khách đã có lịch hôm nay lúc ${String(open.appointment_time).slice(0, 5)}, vui lòng tiếp nhận ở mục Khách đặt hôm nay`, 409);
-    }
+    const assertNotOpen = async (transaction) => {
+      const open = await Appointment.findOne({
+        where: { patient_profile_id, appointment_date: today, status: { [Op.in]: ['PENDING', 'CONFIRMED', 'CHECK_IN', 'WAITING', 'IN_PROGRESS'] } }, raw: true, transaction,
+      });
+      if (open) {
+        throw new WalkInError(open.status === 'CHECK_IN' ? 'Khách đã có trong danh sách chờ' : `Khách đã có lịch hôm nay lúc ${String(open.appointment_time).slice(0, 5)}, vui lòng tiếp nhận ở mục Khách đặt hôm nay`, 409);
+      }
+    };
+    await assertNotOpen();
     const board = await doctorBoard(req, today);
     if (!board.length) throw new WalkInError('Hôm nay đã hết giờ khám, vui lòng hẹn khách ngày khác');
 
     const returning = await isOldPatient(customer_id, profile);
     const examFee = returning ? 0 : EXAM_FEE;
     const { appointment, consultCredit } = await sequelize.transaction(async (t) => {
+      // Khóa theo hồ sơ người khám rồi kiểm tra lại: 2 CSKH cùng thêm 1 khách thì người sau thấy "Khách đã có trong danh sách chờ"
+      await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', { replacements: { key: `walkin:${patient_profile_id}:${today}` }, transaction: t });
+      await assertNotOpen(t);
       const appointment = await Appointment.create({
         customer_id, patient_profile_id, consultant_id: req.user.id, type: 'NEW_EXAM', appointment_date: today,
         appointment_time: dayjs().format('HH:mm:ss'), symptoms: reason, status: 'CHECK_IN', source: WALK_IN, arrived_at: new Date(),

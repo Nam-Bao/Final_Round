@@ -7,6 +7,7 @@ import { useAuthStore } from '../store/authStore';
 import DoctorProfileModal from '../components/DoctorProfileModal';
 import { CONSULT_FIELDS, consultFee, formatVnd } from '../utils/consult';
 import { CONSULT_HOURS } from '../utils/contact';
+import { useSlotsLive } from '../utils/slotsLive';
 
 const API = '/api';
 // Chuyên gia không nhất thiết là bác sĩ => không tự thêm "BS."
@@ -67,6 +68,22 @@ export default function ConsultationBookingPage() {
       .finally(() => setSlotsLoading(false));
   }, [expert, date]);
 
+  // Có người khác vừa đặt / hủy lịch tư vấn (socket /slots) => tải lại giờ trống, giữ giờ đang chọn nếu vẫn trống
+  const reloadSlots = () => {
+    if (!expert || !date) return;
+    axios.get(`${API}/booking/consultations/slots`, { params: { expert_id: expert.id, date } })
+      .then((res) => {
+        const list = res.data.data || [];
+        setSlots(list);
+        setTime((prev) => {
+          if (prev && !list.some((s) => s.time === prev && s.available)) { setError(`Giờ ${prev} vừa có người đặt, vui lòng chọn giờ khác`); return ''; }
+          return prev;
+        });
+      })
+      .catch(() => {});
+  };
+  useSlotsLive('consultations', reloadSlots, !!expert && !!date);
+
   const chooseField = (key) => {
     setField(key);
     if (expert?.consult_field !== key) setExpert(null);
@@ -85,6 +102,7 @@ export default function ConsultationBookingPage() {
       navigate(`/payment/tu-van/${res.data.data.id}`);
     } catch (err) {
       setError(err.response?.data?.message || 'Không đặt được lịch tư vấn, vui lòng thử lại');
+      if (err.response?.status === 409) reloadSlots(); // giờ vừa bị người khác giữ: tải lại để giờ đó chuyển xám
       setSubmitting(false);
     }
   };

@@ -24,7 +24,7 @@ const productInfo = (ids, authorization) => (ids.length
 const medicineList = (list) => (Array.isArray(list) ? list : []).map((m) => (typeof m === 'string' ? { product_id: m, quantity: 1 } : m)).filter((m) => m?.product_id);
 
 const person = (u) => (u ? { name: u.full_name, phone: u.phone } : null);
-const patientOf = (p, account) => (p ? { name: p.full_name, phone: p.phone || account?.phone || null, dob: p.dob, gender: p.gender, relationship: p.relationship } : account ? { name: account.full_name, phone: account.phone, dob: account.dob, gender: account.gender } : null);
+const patientOf = (p, account) => (p ? { name: p.full_name, phone: p.phone || account?.phone || null, dob: p.dob, gender: p.gender, relationship: p.relationship, record_code: p.record_code || null } : account ? { name: account.full_name, phone: account.phone, dob: account.dob, gender: account.gender } : null);
 
 const loadAppointment = async (req, res) => {
   if (!UUID_RE.test(req.params.id)) { res.status(404).json({ message: 'Không tìm thấy lịch hẹn' }); return null; }

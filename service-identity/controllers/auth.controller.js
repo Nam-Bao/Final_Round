@@ -27,7 +27,7 @@ const register = async (req, res) => {
       const claim = await WalkInClaim.findOne({ where: { phone: String(phone || '').trim(), claimed_at: null } });
       if (!claim || claim.attempts >= MAX_CLAIM_ATTEMPTS || claim.code !== claimCode) {
         if (claim) await claim.increment('attempts');
-        return res.status(400).json({ message: 'SĐT hoặc mã hồ sơ không đúng. Nếu nhập sai nhiều lần, vui lòng liên hệ CSKH để được cấp mã mới' });
+        return res.status(400).json({ message: 'SĐT hoặc mã liên kết không đúng. Nếu nhập sai nhiều lần, vui lòng liên hệ CSKH để được cấp mã mới' });
       }
       await sequelize.transaction(async (t) => {
         const [count] = await WalkInClaim.update({ claimed_at: new Date() }, { where: { id: claim.id, claimed_at: null }, transaction: t });

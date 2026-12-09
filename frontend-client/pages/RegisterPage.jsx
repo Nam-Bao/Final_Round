@@ -53,8 +53,8 @@ export default function RegisterPage() {
                 onChange={e => setFormData({...formData, phone: e.target.value})} />
             </div>
             <div className="form-control mb-2">
-              <label className="label"><span className="label-text">Mã hồ sơ tại phòng khám (nếu có)</span></label>
-              <input type="text" inputMode="numeric" maxLength={6} className="input input-bordered" placeholder="Đã khám tại quầy: nhập mã CSKH đưa để giữ lịch sử khám"
+              <label className="label"><span className="label-text">Mã liên kết hồ sơ tại phòng khám (nếu có)</span></label>
+              <input type="text" inputMode="numeric" maxLength={6} className="input input-bordered" placeholder="Đã khám tại quầy: nhập mã liên kết 6 số CSKH đưa để giữ lịch sử khám"
                 onChange={e => setFormData({...formData, claim_code: e.target.value})} />
             </div>
             <div className="form-control mb-4">

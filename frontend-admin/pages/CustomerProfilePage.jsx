@@ -3,6 +3,7 @@ import { Row, Col, Card, Collapse, Avatar, Typography, Input, Space, Tag, Timeli
 import { UserOutlined, SearchOutlined, HistoryOutlined, MedicineBoxOutlined, PictureOutlined, ScissorOutlined, ShoppingOutlined, PrinterOutlined } from '@ant-design/icons';
 import { openPrint } from '../utils/print';
 import axios from 'axios';
+import { matchCustomer } from '../utils/customerSearch';
 import dayjs from 'dayjs';
 import { API_BASE } from '../config';
 
@@ -46,8 +47,7 @@ export default function CustomerProfilePage() {
 
   useEffect(() => {
     if (!searchTerm.trim()) return setFilteredCustomers(customers);
-    const keyword = searchTerm.toLowerCase();
-    setFilteredCustomers(customers.filter(user => user.Profile?.full_name?.toLowerCase().includes(keyword) || user.PatientProfiles?.some(p => p.full_name?.toLowerCase().includes(keyword))));
+    setFilteredCustomers(customers.filter(user => matchCustomer(user, searchTerm)));
   }, [searchTerm, customers]);
 
   const handleSelectProfile = async (profile) => {
@@ -160,7 +160,7 @@ export default function CustomerProfilePage() {
       <>
          {(user.PatientProfiles?.length > 0 ? user.PatientProfiles : [{ id: 'mock', full_name: user.Profile?.full_name, relationship: 'Bản thân' }]).map(profile => (
             <div key={profile.id} onClick={() => handleSelectProfile(profile)} className={`p-2 mb-1 rounded cursor-pointer border hover:bg-blue-50 ${selectedProfile?.id === profile.id ? 'bg-blue-100 border-blue-400' : 'border-transparent'}`}>
-               <Text className="block text-sm">{profile.full_name} <Tag className="ml-1 text-[10px]">{profile.relationship}</Tag></Text>
+               <Text className="block text-sm">{profile.record_code && <Text code className="text-[11px]">{profile.record_code}</Text>} {profile.full_name} <Tag className="ml-1 text-[10px]">{profile.relationship}</Tag></Text>
             </div>
          ))}
       </>
@@ -171,7 +171,7 @@ export default function CustomerProfilePage() {
     <Row gutter={16} className="h-[85vh]">
       <Col span={7} className="h-full">
         <Card className="h-full shadow-sm" styles={{ body: { padding: 0, height: '100%', display: 'flex', flexDirection: 'column' } }}>
-          <div className="p-4 bg-gray-50 border-b"><Search placeholder="Tìm theo tên khách hàng/người thân..." allowClear onChange={e => setSearchTerm(e.target.value)} /></div>
+          <div className="p-4 bg-gray-50 border-b"><Search placeholder="Mã hồ sơ, SĐT, email hoặc tên khách / người thân" allowClear onChange={e => setSearchTerm(e.target.value)} /></div>
           <div className="flex-1 overflow-y-auto p-2"><Collapse ghost expandIconPlacement="end" items={collapseItems} /></div>
         </Card>
       </Col>
@@ -181,7 +181,7 @@ export default function CustomerProfilePage() {
             <div className="flex-1 flex flex-col items-center justify-center text-gray-400"><HistoryOutlined className="text-6xl mb-4" /><Title level={4} type="secondary">Chưa chọn hồ sơ</Title></div>
           ) : (
             <div className="flex-1 flex flex-col overflow-hidden">
-               <div className="p-4 bg-white border-b shadow-sm flex justify-between items-center"><Title level={4} className="m-0 text-gray-800">Hồ sơ: {selectedProfile.full_name}</Title><Space><Tag color="blue">Tổng: {history.length} lượt tương tác</Tag><Button size="small" icon={<PrinterOutlined />} disabled={!history.some((h) => h.type === 'EXAM')} onClick={() => { setRecordAsked(false); setRecordOpen(true); }}>In toàn bộ hồ sơ</Button></Space></div>
+               <div className="p-4 bg-white border-b shadow-sm flex justify-between items-center"><Title level={4} className="m-0 text-gray-800">Hồ sơ: {selectedProfile.full_name}{selectedProfile.record_code ? ` (${selectedProfile.record_code})` : ''}</Title><Space><Tag color="blue">Tổng: {history.length} lượt tương tác</Tag><Button size="small" icon={<PrinterOutlined />} disabled={!history.some((h) => h.type === 'EXAM')} onClick={() => { setRecordAsked(false); setRecordOpen(true); }}>In toàn bộ hồ sơ</Button></Space></div>
                <div className="flex-1 p-6 overflow-y-auto bg-gray-50"><Spin spinning={loading}>{history.length > 0 ? <Timeline mode="left" items={timelineItems} /> : <Empty description="Hồ sơ chưa có lịch sử" />}</Spin></div>
             </div>
           )}
