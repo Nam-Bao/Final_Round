@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { Clock } from 'lucide-react';
+import { useSlotsLive } from '../utils/slotsLive';
 
-// Khách tự đổi lịch: chọn ngày rồi chọn giờ còn trống. fetchSlots(date) trả [{ time, available }], onSubmit(date, time) ném lỗi nếu server từ chối
-export default function RescheduleModal({ title, onClose, fetchSlots, onSubmit }) {
+// Khách tự đổi lịch: chọn ngày rồi chọn giờ còn trống. fetchSlots(date) trả [{ time, available }], onSubmit(date, time) ném lỗi nếu server từ chối.
+// liveTopic ('appointments' | 'consultations'): có người khác đặt / hủy thì tải lại giờ trống ngay (socket /slots)
+export default function RescheduleModal({ title, onClose, fetchSlots, onSubmit, liveTopic }) {
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [slots, setSlots] = useState([]);
@@ -25,6 +27,18 @@ export default function RescheduleModal({ title, onClose, fetchSlots, onSubmit }
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
+
+  // Tải lại giờ trống, giữ giờ đang chọn nếu vẫn còn trống
+  useSlotsLive(liveTopic, () => {
+    if (!date || confirming || saving) return;
+    fetchSlots(date).then((list) => {
+      setSlots(list);
+      setTime((prev) => {
+        if (prev && !list.some((s) => s.time === prev && s.available)) { setError(`Giờ ${prev} vừa có người đặt, vui lòng chọn giờ khác`); return ''; }
+        return prev;
+      });
+    }).catch(() => {});
+  }, !!liveTopic && !!date);
 
   const submit = async () => {
     setSaving(true);

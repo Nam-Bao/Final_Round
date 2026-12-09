@@ -233,7 +233,7 @@ export default function ProfilePage() {
                 <span className={`badge shrink-0 ${profile.relationship === 'Bản thân' ? 'badge-primary' : 'badge-ghost'}`}>{profile.relationship}</span>
               </span>
               <span className="block text-sm text-base-content/70 mt-1">
-                {[profile.phone, profile.dob, profile.gender === 'MALE' ? 'Nam' : profile.gender === 'FEMALE' ? 'Nữ' : 'Khác'].filter(Boolean).join(' • ')}
+                {[profile.record_code && `Mã hồ sơ ${profile.record_code}`, profile.phone, profile.dob, profile.gender === 'MALE' ? 'Nam' : profile.gender === 'FEMALE' ? 'Nữ' : 'Khác'].filter(Boolean).join(' • ')}
               </span>
             </button>
           ))}
@@ -243,6 +243,7 @@ export default function ProfilePage() {
           <table className="table w-full table-zebra">
             <thead>
               <tr className="bg-base-200">
+                <th>Mã hồ sơ</th>
                 <th>Họ tên</th>
                 <th>Quan hệ</th>
                 <th>Số điện thoại</th>
@@ -255,6 +256,7 @@ export default function ProfilePage() {
               {patientProfiles.length > 0 ? (
                 patientProfiles.map(profile => (
                   <tr key={profile.id} className="hover cursor-pointer" onClick={() => openEditModal(profile)}>
+                    <td className="font-mono text-sm">{profile.record_code || '-'}</td>
                     <td className="font-semibold text-primary">{profile.full_name}</td>
                     <td><span className={`badge ${profile.relationship === 'Bản thân' ? 'badge-primary' : 'badge-ghost'}`}>{profile.relationship}</span></td>
                     <td>{profile.phone || '-'}</td>
@@ -264,7 +266,7 @@ export default function ProfilePage() {
                   </tr>
                 ))
               ) : (
-                <tr><td colSpan="6" className="text-center opacity-50 py-4">Chưa có dữ liệu</td></tr>
+                <tr><td colSpan="7" className="text-center opacity-50 py-4">Chưa có dữ liệu</td></tr>
               )}
             </tbody>
           </table>

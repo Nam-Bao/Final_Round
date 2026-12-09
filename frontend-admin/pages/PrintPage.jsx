@@ -136,7 +136,8 @@ function Invoice({ d }) {
       <Header clinic={d.clinic} docTitle="Phiếu thanh toán" docNo={d.doc_no} date={d.checked_out_at} qrValue={`${CLIENT_URL}/appointments`} qrLabel="Xem lịch sử khám" />
       <div className="info">
         <div><span className="lbl">Khách hàng:</span> <b>{d.patient?.name || '—'}</b></div>
-        <div><span className="lbl">Điện thoại:</span> {d.patient?.phone || '—'}</div>
+        <div><span className="lbl">Mã hồ sơ:</span> <b>{d.patient?.record_code || '—'}</b></div>
+        <div className="full"><span className="lbl">Điện thoại:</span> {d.patient?.phone || '—'}</div>
         {d.account && d.account.name && d.account.name !== d.patient?.name && <div className="full"><span className="lbl">Chủ tài khoản:</span> {d.account.name}{d.patient?.relationship ? ` (người khám: ${d.patient.relationship})` : ''}</div>}
         <div><span className="lbl">Ngày khám:</span> {fmtDate(d.appointment.date)} {d.appointment.time}</div>
         <div><span className="lbl">Bác sĩ:</span> {d.doctor ? `${d.doctor.title ? `${d.doctor.title} ` : ''}${d.doctor.name}` : '—'}</div>
@@ -193,7 +194,8 @@ function Prescription({ d }) {
         <div className="full"><span className="lbl">Họ tên:</span> <b style={{ textTransform: 'uppercase' }}>{p.name || '—'}</b></div>
         <div><span className="lbl">Ngày sinh:</span> {fmtDate(p.dob)}{ageText(p.dob) ? ` (${ageText(p.dob)})` : ''}</div>
         <div><span className="lbl">Giới tính:</span> {GENDER[p.gender] || '—'}</div>
-        <div className="full"><span className="lbl">Điện thoại:</span> {p.phone || '—'}</div>
+        <div><span className="lbl">Điện thoại:</span> {p.phone || '—'}</div>
+        <div><span className="lbl">Mã hồ sơ:</span> <b>{p.record_code || '—'}</b></div>
         {d.exam.symptoms && <div className="full"><span className="lbl">Triệu chứng:</span> {d.exam.symptoms}</div>}
         <div className="full"><span className="lbl">Chẩn đoán:</span> <b>{d.exam.diagnosis || '—'}</b></div>
       </div>
@@ -267,7 +269,8 @@ function PatientInfo({ p }) {
       <div className="full"><span className="lbl">Họ tên:</span> <b style={{ textTransform: 'uppercase' }}>{p?.name || '—'}</b></div>
       <div><span className="lbl">Ngày sinh:</span> {fmtDate(p?.dob)}{ageText(p?.dob) ? ` (${ageText(p.dob)})` : ''}</div>
       <div><span className="lbl">Giới tính:</span> {GENDER[p?.gender] || '—'}</div>
-      <div className="full"><span className="lbl">Điện thoại:</span> {p?.phone || '—'}</div>
+      <div><span className="lbl">Điện thoại:</span> {p?.phone || '—'}</div>
+      <div><span className="lbl">Mã hồ sơ:</span> <b>{p?.record_code || '—'}</b></div>
     </div>
   );
 }

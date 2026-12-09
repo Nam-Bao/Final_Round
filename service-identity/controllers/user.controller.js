@@ -96,24 +96,53 @@ const createQuickCustomer = async (req, res) => {
 const PHONE_RE = /^0\d{9}$/;
 const newClaimCode = () => String(crypto.randomInt(100000, 1000000));
 
-// [CSKH] GET /users/walk-in/lookup?phone= — tìm khách theo SĐT (của chủ tài khoản hoặc của hồ sơ người khám)
+// Kiểu từ khóa tra cứu khách tại quầy: mã hồ sơ (BN000123 / 123), SĐT, email hoặc tên
+const RECORD_CODE_RE = /^(?:BN)?\s*(\d{1,6})$/i;
+const lookupKind = (q) => {
+  if (PHONE_RE.test(q)) return { kind: 'phone', value: q };
+  const m = q.replace(/\s+/g, '').match(RECORD_CODE_RE);
+  if (m) return { kind: 'code', value: `BN${m[1].padStart(6, '0')}` };
+  if (q.includes('@')) return { kind: 'email', value: q.toLowerCase() };
+  if (q.length >= 2) return { kind: 'name', value: q };
+  return null;
+};
+
+// [CSKH] GET /users/walk-in/lookup?q= — tìm khách theo mã hồ sơ, SĐT, email hoặc tên (chủ tài khoản hoặc người khám).
+// Giữ ?phone= cho bản cũ. Theo tên: tối đa 20 khách.
 const lookupCustomerByPhone = async (req, res) => {
   try {
-    const phone = String(req.query.phone || '').trim();
-    if (!PHONE_RE.test(phone)) return res.status(400).json({ message: 'SĐT gồm 10 số, bắt đầu bằng 0' });
-    const [owners, patients] = await Promise.all([
-      Profile.findAll({ where: { phone }, attributes: ['user_id'], raw: true }),
-      PatientProfile.findAll({ where: { phone }, attributes: ['user_id'], raw: true }),
-    ]);
-    const ids = [...new Set([...owners, ...patients].map((p) => p.user_id))];
+    const q = String(req.query.q ?? req.query.phone ?? '').trim().slice(0, 100);
+    const key = lookupKind(q);
+    if (!key) return res.status(400).json({ message: 'Nhập mã hồ sơ, SĐT, email hoặc tên khách (ít nhất 2 ký tự)' });
+    let ids = [];
+    if (key.kind === 'phone') {
+      const [owners, patients] = await Promise.all([
+        Profile.findAll({ where: { phone: key.value }, attributes: ['user_id'], raw: true }),
+        PatientProfile.findAll({ where: { phone: key.value }, attributes: ['user_id'], raw: true }),
+      ]);
+      ids = [...owners, ...patients].map((p) => p.user_id);
+    } else if (key.kind === 'code') {
+      ids = (await PatientProfile.findAll({ where: { record_code: key.value }, attributes: ['user_id'], raw: true })).map((p) => p.user_id);
+    } else if (key.kind === 'email') {
+      ids = (await User.findAll({ where: { email: key.value }, attributes: ['id'], raw: true })).map((u) => u.id);
+    } else {
+      const like = { [Op.iLike]: `%${key.value.replace(/[%_\\]/g, '\\$&')}%` };
+      const [owners, patients] = await Promise.all([
+        Profile.findAll({ where: { full_name: like }, attributes: ['user_id'], limit: 50, raw: true }),
+        PatientProfile.findAll({ where: { full_name: like }, attributes: ['user_id'], limit: 50, raw: true }),
+      ]);
+      ids = [...owners, ...patients].map((p) => p.user_id);
+    }
     const users = await User.findAll({
-      where: { id: { [Op.in]: ids }, role: 'CUSTOMER' },
-      include: [{ model: Profile, attributes: ['full_name'] }, { model: PatientProfile, as: 'PatientProfiles', attributes: ['id', 'full_name', 'relationship', 'dob'] }],
+      where: { id: { [Op.in]: [...new Set(ids)] }, role: 'CUSTOMER' },
+      include: [{ model: Profile, attributes: ['full_name', 'phone'] }, { model: PatientProfile, as: 'PatientProfiles', attributes: ['id', 'full_name', 'relationship', 'dob', 'phone', 'record_code'] }],
+      limit: 20,
     });
     const claims = await WalkInClaim.findAll({ where: { user_id: { [Op.in]: users.map((u) => u.id) }, claimed_at: null }, raw: true });
     res.status(200).json({
+      kind: key.kind,
       data: users.map((u) => ({
-        id: u.id, full_name: u.Profile?.full_name, profiles: u.PatientProfiles,
+        id: u.id, full_name: u.Profile?.full_name, phone: u.Profile?.phone || null, profiles: u.PatientProfiles,
         claim_code: claims.find((c) => c.user_id === u.id)?.code || null,
       })),
     });
@@ -140,7 +169,7 @@ const createWalkInCustomer = async (req, res) => {
       await Profile.create({ user_id: user.id, full_name, phone, dob, gender }, { transaction: t });
       const patient = await PatientProfile.create({ user_id: user.id, full_name, relationship: 'Bản thân', phone, dob, gender }, { transaction: t });
       await WalkInClaim.create({ user_id: user.id, phone, code }, { transaction: t });
-      return { userId: user.id, patientProfileId: patient.id, claim_code: code };
+      return { userId: user.id, patientProfileId: patient.id, record_code: patient.record_code || null, claim_code: code };
     });
     res.status(201).json({ message: 'Đã tạo hồ sơ khách', data: result });
   } catch (error) {

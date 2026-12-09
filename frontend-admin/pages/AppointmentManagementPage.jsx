@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Row, Col, Card, Calendar, Badge, Modal, Form, Input, Select, DatePicker, Button, List, Typography, Space, Tag, message, Radio } from 'antd';
 import { PrinterOutlined, CalendarOutlined, PlusOutlined, PhoneOutlined, UserOutlined, DeleteOutlined, AlertOutlined, DollarOutlined } from '@ant-design/icons';
 import axios from 'axios';
+import { customerFilterOption, customerLabel } from '../utils/customerSearch';
 import RefundTransferNote from '../components/RefundTransferNote';
 import dayjs from 'dayjs';
 import { useLocation, useNavigate } from 'react-router-dom'; 
@@ -66,6 +67,19 @@ export default function AppointmentManagementPage() {
 
   useEffect(() => { fetchData(); }, []);
   useLiveRefresh(['appointments'], fetchData);
+  // Đang mở form đặt / sửa lịch: có người khác vừa đặt thì tải lại giờ trống; giờ đang chọn bị chiếm thì bỏ chọn và báo
+  useLiveRefresh(['appointments'], async () => {
+    if (!isModalVisible) return;
+    const doctorId = form.getFieldValue('doctor_id');
+    if (!doctorId) return;
+    const slots = await fetchAvailableSlots(doctorId);
+    const picked = form.getFieldValue('appointment_time');
+    const oldTime = editingAppointment ? String(editingAppointment.appointment_time || '').slice(0, 5) : null;
+    if (picked && picked !== oldTime && !slots.includes(picked)) {
+      form.setFieldsValue({ appointment_time: null });
+      message.warning(`Giờ ${picked} vừa có người đặt, vui lòng chọn giờ khác`);
+    }
+  });
   
   useEffect(() => {
       if (location.state?.autoFillCustomerId) {
@@ -422,17 +436,17 @@ export default function AppointmentManagementPage() {
                 <Col span={12}>
                   <Form.Item name="customer_id" label="Tài khoản Khách hàng" rules={[{ required: true, message: 'Hãy chọn tài khoản' }]}>
                     <Select 
-                      showSearch placeholder="Tìm theo tên/SĐT" 
-                      filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())} 
+                      showSearch placeholder="Mã hồ sơ, SĐT, email hoặc tên" 
+                      filterOption={customerFilterOption} 
                       onChange={val => { form.setFieldsValue({ patient_profile_id: null }); fetchPatientProfiles(val, null); }}
-                      options={(customers || []).map(c => ({ value: c.id, label: `${c.Profile?.full_name || 'Khách'} - ${c.Profile?.phone || ''}` }))} 
+                      options={(customers || []).map(c => ({ value: c.id, label: customerLabel(c), customer: c }))} 
                     />
                   </Form.Item>
                 </Col>
                 <Col span={12}>
                   <Form.Item name="patient_profile_id" label="Chọn Hồ Sơ Bệnh Nhân" rules={[{ required: true, message: 'Vui lòng chọn hồ sơ' }]}>
                     <Select placeholder="-- Khám cho ai? --">
-                      {(patientProfiles || []).map(p => (<Select.Option key={p.id} value={p.id}>{p.full_name} ({p.relationship})</Select.Option>))}
+                      {(patientProfiles || []).map(p => (<Select.Option key={p.id} value={p.id}>{p.record_code ? `${p.record_code} - ` : ''}{p.full_name} ({p.relationship})</Select.Option>))}
                     </Select>
                   </Form.Item>
                 </Col>

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Calendar, Clock, User, Video, MapPin, CheckCircle, ScanLine, MessageSquare, AlertCircle, Star, Camera, Loader2, Trash2, ImagePlus } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { useAuthStore } from '../store/authStore';
 import DoctorProfileModal, { doctorDisplayName } from '../components/DoctorProfileModal';
+import { useSlotsLive } from '../utils/slotsLive';
 
 // Ảnh da khách tự tải khi đặt lịch (lưu vào hồ sơ khám để bác sĩ xem trước), tối đa 5 ảnh, khớp service-booking/utils/clinicScan.js
 const PHOTO_SLOTS = [['front', 'Chính diện'], ['left', 'Má trái'], ['right', 'Má phải']];
@@ -147,12 +148,21 @@ export default function DoctorBookingPage() {
   }, [appointmentType, selectedProfileId, date]);
 
   // 2. LẤY GIỜ TRỐNG THEO BÁC SĨ VÀ NGÀY
+  // Có người khác vừa đặt / hủy / hết hạn giữ chỗ (socket /slots) => tải lại giờ trống, giữ giờ đang chọn nếu vẫn trống
+  const [slotsTick, setSlotsTick] = useState(0);
+  const liveReload = useRef(false);
+  const [slotNotice, setSlotNotice] = useState('');
+  const reloadSlots = () => { liveReload.current = true; setSlotsTick((n) => n + 1); };
+  useSlotsLive('appointments', reloadSlots, !!selectedDoc && !!date);
+
   useEffect(() => {
     if (!selectedDoc || !date) return;
+    const isLive = liveReload.current;
+    liveReload.current = false;
 
     const fetchAvailability = async () => {
       try {
-        setSlot(''); 
+        if (!isLive) { setSlot(''); setSlotNotice(''); }
         const token = getToken();
         const headers = { 
           'Authorization': `Bearer ${token}`,
@@ -221,6 +231,12 @@ export default function DoctorBookingPage() {
 
         setAvailableSlots(freeSlotsArr);
         setDisabledSlots(disabledSlotsArr);
+        if (isLive) {
+          setSlot((prev) => {
+            if (prev && disabledSlotsArr.includes(prev)) { setSlotNotice(`Giờ ${prev} vừa có người đặt, vui lòng chọn giờ khác.`); return ''; }
+            return prev;
+          });
+        }
 
       } catch (error) { 
         console.error('Lỗi lấy giờ trống:', error); 
@@ -228,7 +244,7 @@ export default function DoctorBookingPage() {
     };
 
     fetchAvailability();
-  }, [selectedDoc, date]);
+  }, [selectedDoc, date, slotsTick]);
 
   // 3. XỬ LÝ LƯU LỊCH HẸN
   const handleSaveAppointment = async () => {
@@ -272,6 +288,7 @@ export default function DoctorBookingPage() {
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
+        if (res.status === 409) reloadSlots(); // giờ vừa bị người khác giữ: tải lại để giờ đó chuyển xám
         throw new Error(errorData.message || 'Không thể tạo lịch hẹn');
       }
 
@@ -303,7 +320,7 @@ export default function DoctorBookingPage() {
     return (
         <button 
             key={s} 
-            onClick={() => !isDisabled && setSlot(s)} 
+            onClick={() => { if (!isDisabled) { setSlot(s); setSlotNotice(''); } }} 
             disabled={isDisabled}
             className={btnClass}
             title={isDisabled ? "Giờ này đã được đặt hoặc đã trôi qua" : "Bấm để chọn giờ này"}
@@ -576,6 +593,7 @@ export default function DoctorBookingPage() {
                   <div className="grid grid-cols-4 gap-2">
                     {allDisplaySlots.map(s => renderSlotButton(s, disabledSlots.includes(s)))}
                   </div>
+                  {slotNotice && <div role="alert" className="alert alert-warning text-sm mt-3 py-2"><AlertCircle size={16} /> {slotNotice}</div>}
                 </>
               )}
             </div>

@@ -58,6 +58,16 @@ server.listen(PORT, async () => {
     await sequelize.query('ALTER TABLE "ChatMessages" ADD COLUMN IF NOT EXISTS "attachments" JSONB');
     await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "reset_password_attempts" INTEGER DEFAULT 0');
     await sequelize.query('ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "email_reminders" BOOLEAN DEFAULT true');
+    // Mã hồ sơ người khám: hồ sơ cũ được cấp theo thứ tự tạo, hồ sơ mới DB tự cấp (BN + 6 số)
+    await sequelize.query(`DO $$ DECLARE r RECORD; BEGIN
+      CREATE SEQUENCE IF NOT EXISTS patient_record_code_seq;
+      ALTER TABLE "PatientProfiles" ADD COLUMN IF NOT EXISTS "record_code" VARCHAR(12);
+      FOR r IN SELECT id FROM "PatientProfiles" WHERE "record_code" IS NULL ORDER BY "createdAt", id LOOP
+        UPDATE "PatientProfiles" SET "record_code" = 'BN' || lpad(nextval('patient_record_code_seq')::text, 6, '0') WHERE id = r.id;
+      END LOOP;
+      ALTER TABLE "PatientProfiles" ALTER COLUMN "record_code" SET DEFAULT ('BN' || lpad(nextval('patient_record_code_seq')::text, 6, '0'));
+      CREATE UNIQUE INDEX IF NOT EXISTS "patient_profiles_record_code_uq" ON "PatientProfiles" ("record_code");
+    END $$;`);
     require('./services/email').startJobs(); // gửi lại email lỗi, dọn mã OTP hết hạn
     require('./utils/chatFiles').startRetentionJob(require('./models').ChatMessage); // xoá tệp chat quá hạn lưu 2 năm
   } catch (error) { console.error(error); }

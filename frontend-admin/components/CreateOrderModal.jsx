@@ -3,6 +3,7 @@ import { Modal, Form, Input, InputNumber, Select, Radio, Button, Row, Col, Check
 import dayjs from 'dayjs';
 import { PlusOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import axios from 'axios';
+import { customerFilterOption, customerLabel } from '../utils/customerSearch';
 import VoucherProofUpload from './VoucherProofUpload';
 import { openPrint } from '../utils/print';
 import { SafetyWarnings } from './PatientSafetyPanel';
@@ -263,10 +264,10 @@ export default function CreateOrderModal({ open, onClose, onCreated }) {
         {customerType === 'EXISTING' ? (
           <Form.Item name="customer_id" label="Tài khoản khách hàng" rules={[{ required: true, message: 'Hãy chọn khách hàng' }]}>
             <Select
-              showSearch placeholder="Tìm theo tên / SĐT / email"
+              showSearch placeholder="Mã hồ sơ, SĐT, email hoặc tên"
               onChange={handleSelectCustomer}
-              filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
-              options={customers.map(c => ({ value: c.id, label: `${c.Profile?.full_name || 'Khách'} - ${c.Profile?.phone || ''} - ${c.email}` }))}
+              filterOption={customerFilterOption}
+              options={customers.map(c => ({ value: c.id, label: customerLabel(c), customer: c }))}
             />
           </Form.Item>
         ) : (

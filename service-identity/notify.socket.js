@@ -25,6 +25,11 @@ module.exports = (io, app) => {
     socket.join(`user:${socket.data.user.id}`);
   });
 
+  // Namespace công khai /slots: trang đặt lịch (khách, kể cả chưa đăng nhập) nhận "lịch khám / lịch tư vấn vừa đổi"
+  // để tải lại giờ trống ngay => giờ vừa có người giữ chỗ chuyển xám, không chờ F5. Không gửi dữ liệu nào khác.
+  const SLOT_TOPICS = ['appointments', 'consultations'];
+  const slotsNsp = io.of('/slots');
+
   // [HỆ THỐNG] POST /notify/emit { topics: ['orders', ...] }
   app.post('/notify/emit', (req, res) => {
     try {
@@ -35,6 +40,8 @@ module.exports = (io, app) => {
     }
     const topics = [...new Set((Array.isArray(req.body?.topics) ? req.body.topics : []).filter((t) => TOPIC_RE.test(String(t))))].slice(0, 20);
     if (topics.length) nsp.emit('changed', { topics, at: Date.now() });
+    const slotTopics = topics.filter((t) => SLOT_TOPICS.includes(t));
+    if (slotTopics.length) slotsNsp.emit('slots_changed', { topics: slotTopics });
     res.status(200).json({ ok: true });
   });
 };
