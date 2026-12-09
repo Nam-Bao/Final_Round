@@ -1,7 +1,7 @@
 const axios = require('axios');
 const dayjs = require('dayjs');
 const { Op } = require('sequelize');
-const { CustomerPackage, TreatmentPackage, TreatmentSession, ServiceSession, WorkShift } = require('../models');
+const { sequelize, CustomerPackage, TreatmentPackage, TreatmentSession, ServiceSession, WorkShift } = require('../models');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
 
 // Số ngày tối đa khách được đặt trước cho buổi liệu trình tiếp theo
@@ -53,10 +53,13 @@ const describePackage = (cp) => {
   };
 };
 
-const findMyPackage = (id, customerId) => CustomerPackage.findOne({
+const findMyPackage = (id, customerId, transaction) => CustomerPackage.findOne({
   where: { id, customer_id: customerId },
-  include: [{ model: TreatmentPackage }, { model: TreatmentSession }]
+  include: [{ model: TreatmentPackage }, { model: TreatmentSession }],
+  transaction
 });
+
+class BookingError extends Error {}
 
 // [CUSTOMER] GET /packages/mine — các gói đã mua, tiến độ và những ngày đặt được buổi tiếp theo
 exports.getMyPackages = async (req, res) => {
@@ -127,19 +130,26 @@ exports.bookNextSession = async (req, res) => {
       if (load < minLoad) { minLoad = load; technicianId = ktv; }
     }
 
-    const session = await TreatmentSession.create({
-      customer_package_id: cp.id,
-      patient_profile_id: info.sessions[0]?.patient_profile_id, // cùng hồ sơ người khám với buổi đầu
-      technician_id: technicianId,
-      session_number: info.sessions.length + 1,
-      session_date,
-      status: 'SCHEDULED'
+    // Khóa gói rồi kiểm tra lại: khách bấm 2 lần / mở 2 tab cùng lúc thì yêu cầu sau thấy đã có buổi chưa thực hiện
+    const session = await sequelize.transaction(async (t) => {
+      await CustomerPackage.findOne({ where: { id: cp.id }, attributes: ['id'], transaction: t, lock: t.LOCK.UPDATE });
+      const fresh = describePackage(await findMyPackage(cp.id, req.user.id, t));
+      if (fresh.blockReason) throw new BookingError(fresh.blockReason);
+      return TreatmentSession.create({
+        customer_package_id: cp.id,
+        patient_profile_id: fresh.sessions[0]?.patient_profile_id, // cùng hồ sơ người khám với buổi đầu
+        technician_id: technicianId,
+        session_number: fresh.sessions.length + 1,
+        session_date,
+        status: 'SCHEDULED'
+      }, { transaction: t });
     });
     res.status(201).json({
       message: `Đã đặt buổi ${session.session_number} vào ngày ${dayjs(session_date).format('DD/MM/YYYY')}`,
       data: { id: session.id, session_number: session.session_number, session_date, status: session.status }
     });
   } catch (error) {
+    if (error instanceof BookingError) return res.status(409).json({ message: error.message });
     res.status(500).json({ message: 'Lỗi đặt buổi liệu trình', error: error.message });
   }
 };
