@@ -47,6 +47,7 @@ module.exports = {
     'POST /attendance/checkout-requests': 'Xin về sớm / quên chấm ra ca',
     'POST /attendance/checkout-requests/:id/review': 'Duyệt yêu cầu ra ca',
     'POST /attendance/records/:id/face-review': 'Duyệt ảnh khuôn mặt khi chấm công',
+    'POST /attendance/records/:id/face-recheck': 'So lại khuôn mặt chấm công',
     'PUT /attendance/shift-hours': 'Sửa giờ ca làm',
     'DELETE /attendance/shift-hours/:id': 'Xóa giờ ca làm riêng',
     'POST /attendance/kiosks': 'Thêm máy chấm công',
