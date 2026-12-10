@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Card, Row, Col, DatePicker, Segmented, Table, Button, Space, Alert, Spin, Tag, message } from 'antd';
-import { DownloadOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
+import { Card, Row, Col, DatePicker, Segmented, Table, Button, Space, Alert, Spin, Tag, Tooltip, message } from 'antd';
+import { DownloadOutlined, ArrowUpOutlined, ArrowDownOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
 import axios from 'axios';
 import { API_BASE } from '../config';
@@ -20,12 +21,13 @@ const prevRange = ([from, to]) => {
   return [from.subtract(len, 'day'), from.subtract(1, 'day')];
 };
 
-function Delta({ now, before }) {
+// inverse: chỉ số càng thấp càng tốt (chi phí) => tăng tô đỏ, giảm tô xanh
+function Delta({ now, before, inverse = false }) {
   if (!before) return <span className="text-xs text-gray-400">Kỳ trước: 0đ</span>;
   const pct = ((now - before) / before) * 100;
   const up = pct >= 0;
   return (
-    <span className={`text-xs ${up ? 'text-green-700' : 'text-red-600'}`}>
+    <span className={`text-xs ${up !== inverse ? 'text-green-700' : 'text-red-600'}`}>
       {up ? <ArrowUpOutlined /> : <ArrowDownOutlined />} {Math.abs(pct).toFixed(1)}% so với kỳ trước ({vnd(before)})
     </span>
   );
@@ -39,6 +41,8 @@ export default function RevenueReportPage() {
   const [prev, setPrev] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cashiers, setCashiers] = useState([]); // tiền thu sau khám theo nhân viên chốt bill
+  const [costs, setCosts] = useState(null); // chi phí phát sinh do hoàn / trả hàng (cùng số với Báo cáo Hoàn / trả hàng)
+  const [prevCosts, setPrevCosts] = useState(null);
 
   useEffect(() => {
     setLoading(true);
@@ -52,6 +56,12 @@ export default function RevenueReportPage() {
   useEffect(() => {
     axios.get(`${API_BASE}/api/booking/reports/cashier`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` }, params: { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') } })
       .then((r) => setCashiers(r.data.data || [])).catch(() => setCashiers([]));
+  }, [range]);
+
+  useEffect(() => {
+    const get = ([f, t]) => axios.get(`${API_BASE}/api/commerce/reports/returns`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` }, params: { from: f.format('YYYY-MM-DD'), to: t.format('YYYY-MM-DD') } })
+      .then((r) => r.data.totals).catch(() => null);
+    Promise.all([get(range), get(prevRange(range))]).then(([c, p]) => { setCosts(c); setPrevCosts(p); });
   }, [range]);
 
   const chart = useMemo(() => (data ? toChartData(data.days, range[0], range[1]) : { bars: [] }), [data, range]);
@@ -85,7 +95,7 @@ export default function RevenueReportPage() {
         {data && (
           <>
             <Row gutter={[16, 16]}>
-              <Col xs={24} md={6}>
+              <Col xs={24} sm={12} flex="1 1 200px">
                 <Card size="small" className="h-full">
                   <div className="text-gray-500 text-sm">Tổng doanh thu</div>
                   <div className="text-2xl font-bold text-gray-900 tabular-nums">{vnd(data.total)}</div>
@@ -93,7 +103,7 @@ export default function RevenueReportPage() {
                 </Card>
               </Col>
               {GROUPS.slice(0, 3).map((g) => (
-                <Col xs={24} md={6} key={g.key}>
+                <Col xs={24} sm={12} flex="1 1 200px" key={g.key}>
                   <Card size="small" className="h-full">
                     <div className="text-gray-500 text-sm flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: g.color }} />{g.label}</div>
                     <div className="text-xl font-semibold text-gray-900 tabular-nums">{vnd(groupTotals[g.key])}</div>
@@ -101,6 +111,19 @@ export default function RevenueReportPage() {
                   </Card>
                 </Col>
               ))}
+              <Col xs={24} sm={12} flex="1 1 200px">
+                <Card size="small" className="h-full">
+                  <div className="text-gray-500 text-sm flex items-center gap-1.5">
+                    Chi phí phát sinh
+                    <Tooltip title={costs ? `Do hoàn / trả hàng: ship lấy hàng ${vnd(costs.pickup_fee)} · ship giao đổi ${vnd(costs.exchange_fee)} · ship ban đầu hoàn cho khách ${vnd(costs.refund_shipping)} · hàng lỗi bỏ đi (giá nhập) ${vnd(costs.defect_cost)}. Tính theo ngày khách tạo yêu cầu, không trừ vào doanh thu.` : 'Chưa tải được số liệu hoàn / trả hàng'}>
+                      <InfoCircleOutlined className="text-gray-400" />
+                    </Tooltip>
+                  </div>
+                  <div className={`text-xl font-semibold tabular-nums ${costs?.cost > 0 ? 'text-red-600' : 'text-gray-900'}`}>{costs ? vnd(costs.cost) : '-'}</div>
+                  {costs && <Delta now={costs.cost} before={prevCosts?.cost} inverse />}
+                  <div className="text-xs mt-1"><Link to="/returns-report">Xem chi tiết hoàn / trả hàng</Link>{costs?.unknown_rows > 0 ? <span className="text-amber-600"> · {costs.unknown_rows} yêu cầu thiếu số liệu</span> : null}</div>
+                </Card>
+              </Col>
             </Row>
 
             <Card size="small" className="mt-4"

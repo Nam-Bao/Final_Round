@@ -39,7 +39,7 @@ const TARGETS = [
 
 (async () => {
   const body = {
-    id: Date.now(), gateway: 'TPBank', transactionDate: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    id: Date.now(), gateway: 'TPBank', transactionDate: new Date(Date.now() + 7 * 3600000).toISOString().replace('T', ' ').slice(0, 19), // SePay gửi giờ Việt Nam
     accountNumber: 'GIA_LAP', content, transferType: outgoing ? 'out' : 'in', transferAmount: amount, referenceCode: `GIALAP${Date.now()}`,
   };
   console.log(`Giả lập ${outgoing ? 'TIỀN RA (chuyển hoàn cho khách)' : 'chuyển khoản vào'} ${amount.toLocaleString('vi-VN')}đ, nội dung "${content}"`);

@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { Op } = require('sequelize');
-const { sequelize, Product, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, InventoryRequest } = require('../models');
+const { sequelize, Product, MaterialSpec, MaterialNorm, MaterialLot, StockAdjustment, InventoryRequest, Supplier, PurchaseOrder, GoodsReceipt } = require('../models');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
 const { SYSTEM_USER } = require('../utils/stockLots');
 
@@ -484,51 +484,38 @@ exports.decidePurchaseRequest = async (req, res) => {
 
 // Đặt hàng nhà cung cấp và nhận hàng: xem controllers/purchasing.controller.js (đơn đặt hàng, biên bản nhận hàng)
 
-// [ADMIN/GEN_MANAGER] Các lô còn hàng của 1 vật tư + lịch sử kiểm kê
+// [ADMIN/GEN_MANAGER] Xem các lô đang còn của 1 vật tư: nhập từ nhà cung cấp nào, đơn đặt hàng / biên bản nhận nào, giá nhập, hạn dùng
+// + lịch sử điều chỉnh. Chỉ xem: tồn vật tư chỉ điều chỉnh qua phiếu Kiểm vật tư tháng (KTV đếm, lệch thì quản lý chốt).
 exports.getLots = async (req, res) => {
   try {
     if (!UUID_RE.test(req.params.id)) throw bad('Không tìm thấy vật tư', 404);
     const product = await Product.findByPk(req.params.id);
     if (!product || product.type !== 'MATERIAL') throw bad('Không tìm thấy vật tư', 404);
     const [lots, adjustments] = await Promise.all([
-      MaterialLot.findAll({ where: { product_id: product.id, quantity_left: { [Op.gt]: 0 } }, order: [['expiry_date', 'ASC']] }),
+      MaterialLot.findAll({ where: { product_id: product.id, quantity_left: { [Op.gt]: 0 } }, order: [['expiry_date', 'ASC'], ['createdAt', 'ASC']] }),
       StockAdjustment.findAll({ where: { product_id: product.id }, order: [['createdAt', 'DESC']], limit: 30 }),
     ]);
+    const ids = (key) => [...new Set(lots.map((l) => l[key]).filter(Boolean))];
+    // Lô nhập trước khi có danh mục nhà cung cấp: tên nhà cung cấp ghi trên đề xuất nhập hàng
+    const legacyReq = [...new Set(lots.filter((l) => !l.supplier_id && l.purchase_request_id).map((l) => l.purchase_request_id))];
+    const [suppliers, orders, receipts, requests] = await Promise.all([
+      ids('supplier_id').length ? Supplier.findAll({ where: { id: ids('supplier_id') }, attributes: ['id', 'name'], raw: true }) : [],
+      ids('purchase_order_id').length ? PurchaseOrder.findAll({ where: { id: ids('purchase_order_id') }, attributes: ['id', 'code'], raw: true }) : [],
+      ids('receipt_id').length ? GoodsReceipt.findAll({ where: { id: ids('receipt_id') }, attributes: ['id', 'code', 'createdAt'], raw: true }) : [],
+      legacyReq.length ? InventoryRequest.findAll({ where: { id: legacyReq }, attributes: ['id', 'supplier', 'received_at'], raw: true }) : [],
+    ]);
+    const byId = (rows) => Object.fromEntries(rows.map((r) => [r.id, r]));
+    const sup = byId(suppliers); const po = byId(orders); const rc = byId(receipts); const rq = byId(requests);
     const today = vnDate();
-    res.status(200).json({ data: lots.map((l) => ({ ...l.toJSON(), expired: l.expiry_date < today })), adjustments });
+    res.status(200).json({
+      data: lots.map((l) => ({
+        ...l.toJSON(), expired: l.expiry_date < today,
+        supplier_name: sup[l.supplier_id]?.name || rq[l.purchase_request_id]?.supplier || null, purchase_order_code: po[l.purchase_order_id]?.code || null,
+        receipt_code: rc[l.receipt_id]?.code || null, received_at: rc[l.receipt_id]?.createdAt || rq[l.purchase_request_id]?.received_at || l.createdAt,
+      })),
+      adjustments,
+    });
   } catch (error) { fail(res, error); }
-};
-
-// [ADMIN/GEN_MANAGER] Kiểm kê: nhập số đếm thực tế từng lô (hủy lô hết hạn = nhập 0) => chỉnh tồn kho, lưu phiếu chênh lệch
-exports.countStock = async (req, res) => {
-  const t = await sequelize.transaction();
-  try {
-    if (!UUID_RE.test(req.params.id)) throw bad('Không tìm thấy vật tư', 404);
-    const reason = String(req.body.reason || '').trim().slice(0, 500);
-    if (reason.length < 10) throw bad('Ghi rõ lý do chênh lệch (ít nhất 10 ký tự)');
-    const product = await Product.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
-    if (!product || product.type !== 'MATERIAL') throw bad('Không tìm thấy vật tư', 404);
-    await syncOpeningLots([product], t);
-    let diff = 0;
-    let changed = 0;
-    for (const item of (Array.isArray(req.body.lots) ? req.body.lots : [])) {
-      const actual = Number(item?.actual_quantity);
-      if (!Number.isInteger(actual) || actual < 0 || actual > 10000000) throw bad('Số đếm thực tế không hợp lệ');
-      const lot = UUID_RE.test(String(item?.lot_id || '')) && await MaterialLot.findByPk(item.lot_id, { transaction: t, lock: t.LOCK.UPDATE });
-      if (!lot || lot.product_id !== product.id) throw bad('Lô không thuộc vật tư này');
-      if (actual === lot.quantity_left) continue;
-      await StockAdjustment.create({
-        product_id: product.id, lot_id: lot.id, lot_no: lot.lot_no, quantity_before: lot.quantity_left, quantity_after: actual, reason, adjusted_by: req.user.id,
-      }, { transaction: t });
-      diff += actual - lot.quantity_left;
-      changed += 1;
-      await lot.update({ quantity_left: actual }, { transaction: t });
-    }
-    if (!changed) throw bad('Số đếm khớp với hệ thống, không có gì cần điều chỉnh');
-    await product.update({ stock_quantity: Math.max(product.stock_quantity + diff, 0) }, { transaction: t });
-    await t.commit();
-    res.status(200).json({ message: 'Đã lưu kiểm kê' });
-  } catch (error) { await t.rollback(); fail(res, error); }
 };
 
 exports.autoPurchaseRequests = autoPurchaseRequests;

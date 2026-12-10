@@ -44,7 +44,6 @@ module.exports = {
     'PUT /returns/admin/:id/back-done': 'Hoàn tất gửi trả hàng',
     'PUT /returns/admin/:id/defect': 'Xử lý hàng lỗi',
     'PUT /materials/:id/spec': 'Sửa quy cách vật tư',
-    'PUT /materials/:id/stock-count': 'Kiểm đếm vật tư',
     'PUT /materials/norms': 'Sửa định mức vật tư',
     'POST /materials/usage': 'Ghi sử dụng vật tư',
     'POST /materials/purchase-requests': 'Đề xuất nhập hàng',

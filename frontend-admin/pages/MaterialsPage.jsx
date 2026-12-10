@@ -25,7 +25,7 @@ const STATUS = {
 // ---------------- Tab 1: Tồn kho vật tư + cảnh báo sớm ----------------
 function StockTab({ materials, demandAvailable, reload }) {
   const [editing, setEditing] = useState(null);
-  const [counting, setCounting] = useState(null);
+  const [viewingLots, setViewingLots] = useState(null);
   const [form] = Form.useForm();
   const alerts = materials.filter((m) => m.status !== 'OK');
   const expiring = materials.filter((m) => m.expired_qty > 0 || m.near_expiry_qty > 0);
@@ -89,7 +89,7 @@ function StockTab({ materials, demandAvailable, reload }) {
             render: (_, m) => (
               <Space orientation="vertical" size={4}>
                 <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(m)}>Thông tin</Button>
-                <Button size="small" onClick={() => setCounting(m)}>Lô & Kiểm kê</Button>
+                <Button size="small" onClick={() => setViewingLots(m)}>Xem lô</Button>
                 {m.status !== 'OK' && !m.purchase_pending && (
                   <Button size="small" type="primary" danger icon={<ShoppingCartOutlined />} onClick={() => requestPurchase(m)}>
                     Đề xuất nhập {m.suggested_packs > 0 ? `${m.suggested_packs}` : ''}
@@ -115,56 +115,55 @@ function StockTab({ materials, demandAvailable, reload }) {
           <Form.Item name="source_url" label="Link trang sản phẩm (nguồn thông tin)"><Input maxLength={500} placeholder="https://..." /></Form.Item>
         </Form>
       </Modal>
-      <StockCountModal material={counting} onClose={() => setCounting(null)} reload={reload} />
+      <LotsModal material={viewingLots} onClose={() => setViewingLots(null)} />
     </>
   );
 }
 
-// Lô đang còn hàng của 1 vật tư + kiểm kê: nhập số đếm thực tế từng lô (hủy lô hết hạn = nhập 0)
-function StockCountModal({ material, onClose, reload }) {
+// Các lô đang còn của 1 vật tư (chỉ xem): nhập từ nhà cung cấp nào, đơn đặt hàng / biên bản nhận nào, giá nhập, hạn dùng.
+// Điều chỉnh tồn vật tư làm qua tab Kiểm vật tư tháng (KTV đếm, lệch thì quản lý chốt).
+function LotsModal({ material, onClose }) {
   const [lots, setLots] = useState([]);
   const [history, setHistory] = useState([]);
-  const [actual, setActual] = useState({});
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!material) return;
-    setReason('');
+    setLoading(true);
     axios.get(`${API}/commerce/materials/${material.id}/lots`, authConfig()).then((r) => {
       setLots(r.data.data || []);
       setHistory(r.data.adjustments || []);
-      setActual(Object.fromEntries((r.data.data || []).map((l) => [l.id, l.quantity_left])));
-    }).catch((e) => message.error(e.response?.data?.message || 'Không tải được lô'));
+    }).catch((e) => message.error(e.response?.data?.message || 'Không tải được lô')).finally(() => setLoading(false));
   }, [material]);
 
-  const save = async () => {
-    setBusy(true);
-    try {
-      await axios.put(`${API}/commerce/materials/${material.id}/stock-count`, {
-        reason, lots: Object.entries(actual).map(([lot_id, actual_quantity]) => ({ lot_id, actual_quantity })),
-      }, authConfig());
-      message.success('Đã lưu kiểm kê');
-      onClose();
-      reload();
-    } catch (e) { message.error(e.response?.data?.message || 'Không lưu được'); } finally { setBusy(false); }
-  };
-
+  const unit = material?.unit || '';
   return (
-    <Modal title={material ? `Lô & Kiểm kê: ${material.name}` : ''} open={!!material} onCancel={onClose} onOk={save} okText="Lưu kiểm kê" confirmLoading={busy} width={720} destroyOnHidden>
-      <Table rowKey="id" size="small" pagination={false} dataSource={lots} locale={{ emptyText: 'Chưa có lô nào còn hàng' }}
+    <Modal title={material ? `Các lô đang còn: ${material.name}` : ''} open={!!material} onCancel={onClose} footer={<Button onClick={onClose}>Đóng</Button>} width={900} destroyOnHidden>
+      <Table rowKey="id" size="small" loading={loading} pagination={false} dataSource={lots} scroll={{ x: 820 }} locale={{ emptyText: 'Chưa có lô nào còn hàng' }}
         columns={[
-          { title: 'Số lô', dataIndex: 'lot_no', render: (v) => (v === 'TON-DAU-KY' ? 'Tồn đầu kỳ' : v) },
-          { title: 'Hạn dùng', dataIndex: 'expiry_date', render: (v, l) => <span className={l.expired ? 'text-red-600 font-semibold' : ''}>{dayjs(v).format('DD/MM/YYYY')}{l.expired ? ' (hết hạn)' : ''}</span> },
-          { title: 'Giá nhập', dataIndex: 'unit_cost', align: 'right', render: (v) => (v == null ? '-' : vnd(v)) },
-          { title: 'Trên hệ thống', dataIndex: 'quantity_left', align: 'right', render: (v) => `${v} ${material?.unit || ''}` },
-          { title: 'Đếm thực tế', width: 130, render: (_, l) => <InputNumber size="small" min={0} precision={0} value={actual[l.id]} className="!w-full" onChange={(v) => setActual((a) => ({ ...a, [l.id]: v ?? 0 }))} /> },
+          { title: 'Số lô', dataIndex: 'lot_no', width: 120, render: (v) => (v === 'TON-DAU-KY' ? 'Tồn đầu kỳ' : v) },
+          {
+            title: 'Nhà cung cấp', key: 'supplier', width: 220,
+            render: (_, l) => (l.lot_no === 'TON-DAU-KY' && !l.supplier_name
+              ? <span className="text-gray-500">Tồn trước khi dùng hệ thống (chưa rõ NCC)</span>
+              : (
+                <div>
+                  <div className="font-medium">{l.supplier_name || '-'}</div>
+                  {(l.purchase_order_code || l.receipt_code) && <div className="text-xs text-gray-500">{[l.purchase_order_code && `Đơn ${l.purchase_order_code}`, l.receipt_code && `Biên bản ${l.receipt_code}`].filter(Boolean).join(' · ')}</div>}
+                </div>
+              )),
+          },
+          { title: 'Ngày nhập', dataIndex: 'received_at', width: 100, render: (v, l) => (l.lot_no === 'TON-DAU-KY' ? '-' : dayjs(v).format('DD/MM/YYYY')) },
+          { title: 'NSX', dataIndex: 'manufacture_date', width: 95, render: (v) => (v ? dayjs(v).format('DD/MM/YYYY') : '-') },
+          { title: 'Hạn dùng', dataIndex: 'expiry_date', width: 120, render: (v, l) => <span className={l.expired ? 'text-red-600 font-semibold' : ''}>{dayjs(v).format('DD/MM/YYYY')}{l.expired ? ' (hết hạn)' : ''}</span> },
+          { title: 'Giá nhập', dataIndex: 'unit_cost', width: 95, align: 'right', render: (v) => (v == null ? '-' : vnd(v)) },
+          { title: 'Còn / đã nhập', key: 'qty', width: 120, align: 'right', render: (_, l) => <span><b>{l.quantity_left}</b> / {l.quantity_received} {unit}</span> },
         ]} />
-      <Input.TextArea className="mt-3" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do chênh lệch (ít nhất 10 ký tự), VD: Hủy lô hết hạn theo quy định, hao hụt khi kiểm kê tháng" />
+      <Alert className="mt-3" type="info" showIcon message="Muốn điều chỉnh số tồn (hao hụt, hủy lô hết hạn), tạo phiếu ở tab Kiểm vật tư tháng: KTV đếm, nếu lệch thì quản lý kiểm tra và chốt." />
       {history.length > 0 && (
         <div className="mt-3 text-xs text-gray-500">
-          <div className="font-semibold mb-1">Lịch sử kiểm kê</div>
-          {history.slice(0, 5).map((h) => <div key={h.id}>{dayjs(h.createdAt).format('HH:mm DD/MM/YYYY')} • Lô {h.lot_no}: {h.quantity_before} → {h.quantity_after} • {h.reason}</div>)}
+          <div className="font-semibold mb-1">Lịch sử điều chỉnh</div>
+          {history.slice(0, 8).map((h) => <div key={h.id}>{dayjs(h.createdAt).format('HH:mm DD/MM/YYYY')} • Lô {h.lot_no === 'TON-DAU-KY' ? 'tồn đầu kỳ' : h.lot_no}: {h.quantity_before} → {h.quantity_after} • {h.reason}</div>)}
         </div>
       )}
     </Modal>
