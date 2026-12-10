@@ -19,7 +19,8 @@ const aiAnalysisSchema = new mongoose.Schema(
       pose: mongoose.Schema.Types.Mixed, // hướng mặt đo được { pose, yaw, score }: khách chọn "vẫn phân tích" thì biết ảnh có đúng ô không
     }],
     provider: { type: String, required: true },
-    status: { type: String, enum: ['success', 'failed', 'deleted'], default: 'success' },
+    // rejected: ảnh không phải da / khuôn mặt người (Gemini kết luận sau khi phân tích) => không tính hạn mức, không hiện cho khách / bác sĩ
+    status: { type: String, enum: ['success', 'failed', 'deleted', 'rejected'], default: 'success' },
     deleted_at: Date,      // khách xoá / hết hạn lưu 2 năm (services/scanDeletion.js): chỉ còn bản ghi tối thiểu để tính hạn mức
     delete_reason: String, // customer | retention
     error_message: String,

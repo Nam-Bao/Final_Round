@@ -24,7 +24,7 @@ const ANGLES = [
 
 export default function AiTriagePage() {
   const [shots, setShots] = useState({}); // { front: { url }, left: { url }, right: { url } } của lượt soi đang làm
-  const [checks, setChecks] = useState({}); // { front: ['gợi ý...'] } kiểm tra ngay khi tải ảnh: tối / mờ, không đúng ô
+  const [checks, setChecks] = useState({}); // { front: { notes: ['gợi ý...'], blocked: ['phải chụp lại...'] } | null (đang kiểm tra) } khi tải ảnh
   const [consent, setConsent] = useState(null); // đồng ý chính sách ảnh cho lượt soi này
   const [result, setResult] = useState(null); // parsed_metrics gộp của lượt soi + images (kích thước từng ảnh)
   const [activeAngle, setActiveAngle] = useState('front');
@@ -60,6 +60,8 @@ export default function AiTriagePage() {
 
   const taken = ANGLES.filter((a) => shots[a.key]);
   const locked = !!result || isAnalyzing; // đã phân tích thì không đổi ảnh, bấm "Lượt soi mới"
+  const checking = taken.some((a) => checks[a.key] === null); // đang kiểm tra ảnh vừa tải
+  const blockedShots = taken.filter((a) => checks[a.key]?.blocked?.length); // ảnh phải chụp lại (không phải da người, Chính diện không thấy mặt)
 
   const quotaMessage = () =>
     quota?.isGuest
@@ -103,8 +105,8 @@ export default function AiTriagePage() {
       // Kiểm tra ngay ảnh vừa tải (không tính lượt): ảnh tối / mờ, ảnh không đúng ô (chính diện / má)
       setChecks((c) => ({ ...c, [angle]: null }));
       axios.post(`${API_URL}/api/ai/photo-check`, { url, angle })
-        .then((r) => setChecks((c) => ({ ...c, [angle]: [...(r.data.data.quality || []), ...(r.data.data.warnings || [])] })))
-        .catch(() => {});
+        .then((r) => setChecks((c) => ({ ...c, [angle]: { notes: [...(r.data.data.quality || []), ...(r.data.data.warnings || [])], blocked: r.data.data.blocked || [] } })))
+        .catch(() => setChecks((c) => ({ ...c, [angle]: { notes: [], blocked: [] } }))); // kiểm tra phụ lỗi: không chặn khách
     } catch (err) {
       console.error(err);
       alert(`Lỗi khi tải ảnh: ${err.message}`);
@@ -127,6 +129,7 @@ export default function AiTriagePage() {
   /* ------------------------------ Phân tích cả lượt ------------------------------ */
   const handleAnalyzeAI = async (ignoreQuality = false, confirmPose = false) => {
     if (!taken.length) return alert('Vui lòng tải ít nhất 1 ảnh!');
+    if (blockedShots.length) { setActiveAngle(blockedShots[0].key); return alert(`${checks[blockedShots[0].key].blocked.join('. ')}.`); }
     setIsAnalyzing(true);
     try {
       // ?debug=1 chỉ bật khi chạy dev (vite dev server)
@@ -154,6 +157,19 @@ Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
         if (firstBad) setActiveAngle(firstBad);
         return;
       }
+      // Ảnh không phải da người / Chính diện không thấy mặt: bắt chụp lại, chưa trừ lượt
+      if (error.response?.data?.code === 'PHOTO_BLOCKED') {
+        const list = error.response.data.images || [];
+        setChecks((c) => {
+          const next = { ...c };
+          list.forEach((w) => { next[w.angle] = { notes: next[w.angle]?.notes || [], blocked: [w.message] }; });
+          return next;
+        });
+        alert(`${error.response.data.message}\n\nLượt phân tích CHƯA bị trừ.`);
+        if (list[0]?.angle) setActiveAngle(list[0].angle);
+        return;
+      }
+      if (error.response?.data?.code === 'NOT_SKIN') return alert(error.response.data.message);
       // Ảnh có vẻ không đúng ô (chính diện / má trái / má phải): chưa trừ lượt, khuyên chụp lại
       if (error.response?.data?.code === 'POSE_CHECK') {
         const again = window.confirm(`${error.response.data.message}
@@ -322,9 +338,18 @@ Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da),
                   </div>
                 )}
               </div>
-              {shot && checks[a.key]?.length > 0 && !result && (
+              {shot && checks[a.key] === null && !result && (
+                <p className="mt-1 text-[11px] text-slate-400">Đang kiểm tra ảnh...</p>
+              )}
+              {shot && checks[a.key]?.blocked?.length > 0 && !result && (
+                <div className="mt-1 text-[11px] leading-4 text-red-700 bg-red-50 border border-red-200 rounded px-1.5 py-1">
+                  {checks[a.key].blocked.map((w, i) => <p key={i}>{w}</p>)}
+                  <p className="font-semibold mt-0.5">Bấm thùng rác để chụp lại ảnh này (chưa trừ lượt).</p>
+                </div>
+              )}
+              {shot && !checks[a.key]?.blocked?.length && checks[a.key]?.notes?.length > 0 && !result && (
                 <div className="mt-1 text-[11px] leading-4 text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-1">
-                  {checks[a.key].map((w, i) => <p key={i}>{w}</p>)}
+                  {checks[a.key].notes.map((w, i) => <p key={i}>{w}</p>)}
                 </div>
               )}
               </div>
@@ -373,11 +398,11 @@ Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da),
             )}
             <button
               onClick={() => handleAnalyzeAI()}
-              disabled={!taken.length || isAnalyzing || !!activeResult}
+              disabled={!taken.length || isAnalyzing || !!activeResult || checking || blockedShots.length > 0}
               className={`btn w-full flex items-center justify-center gap-2 ${activeResult ? 'btn-success text-white' : 'btn-primary'}`}
             >
               <Scan className="w-5 h-5" />
-              {activeResult ? `Đã phân tích ${taken.length} ảnh` : `Phân tích lượt soi (${taken.length}/3 ảnh)`}
+              {activeResult ? `Đã phân tích ${taken.length} ảnh` : checking ? 'Đang kiểm tra ảnh...' : blockedShots.length ? 'Cần chụp lại ảnh' : `Phân tích lượt soi (${taken.length}/3 ảnh)`}
             </button>
 
             {activeResult && (
@@ -494,7 +519,7 @@ Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da),
                     </ul>
                     {aiSummary.customer_summary && <p className="text-slate-700 mt-3">{aiSummary.customer_summary}</p>}
 
-                    {aiSummary.care_tips?.length > 0 && (
+                    {aiSummary.is_face !== false && aiSummary.care_tips?.length > 0 && (
                       <div className="mt-4">
                         <h4 className="font-semibold text-slate-700 mb-2">Bạn nên lưu ý</h4>
                         {TIP_GROUPS.map(({ key, label, Icon }) => {
@@ -512,7 +537,7 @@ Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da),
                       </div>
                     )}
 
-                    {aiSummary.products?.length > 0 && (
+                    {aiSummary.is_face !== false && aiSummary.products?.length > 0 && (
                       <div className="mt-4">
                         <h4 className="font-semibold text-slate-700 mb-2">Sản phẩm phù hợp tại GlowSkin</h4>
                         <div className="space-y-2">

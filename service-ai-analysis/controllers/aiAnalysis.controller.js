@@ -131,6 +131,10 @@ const measureQualities = async (sent, buffers) => {
 };
 // Hướng mặt từng ảnh (đúng ô Chính diện / Má trái / Má phải); lỗi thì null (không chặn)
 const facePose = require('../services/facePose');
+const skinGate = require('../services/skinGate');
+// Lớp 1: ảnh Chính diện không thấy khuôn mặt => bắt chụp lại (ảnh chụp cận da đặt vào ô Má trái / Má phải)
+const BLOCKING_POSE = ['NO_FACE'];
+const notSkinMessage = (angle) => `Ảnh ${ANGLES[angle]} không giống ảnh da hoặc khuôn mặt người. Hãy chụp lại ảnh da mặt`;
 const measurePoses = (buffers) => Promise.all(buffers.map((b) => (b ? facePose.poseOf(b).catch((e) => { console.error('[Hướng mặt] lỗi:', e.message); return null; }) : null)));
 
 // Khoanh vùng cả lượt soi (song song từng ảnh) => kết luận nhóm, mức độ (thang Hayashi, ảnh nhiều mụn viêm nhất), 3 trạng thái
@@ -190,23 +194,27 @@ exports.isAllowedUrl = isAllowedUrl;
 exports.optimizeUrl = optimizeUrl;
 exports.measureQualities = measureQualities;
 
-// [Khách / khách vãng lai] POST /ai/photo-check { url, angle } — kiểm tra ngay khi tải ảnh vào 1 ô: chất lượng + đúng ô.
-// Không gọi model, không tính lượt; chỉ để hiện gợi ý dưới ảnh (lúc phân tích server kiểm tra lại cả lượt).
+// [Khách / khách vãng lai] POST /ai/photo-check { url, angle } — kiểm tra ngay khi tải ảnh vào 1 ô: chất lượng + đúng ô + có phải da người.
+// Không gọi model khoanh vùng, không tính lượt (lúc phân tích server kiểm tra lại cả lượt).
+// blocked: lý do PHẢI chụp lại (không cho phân tích); warnings / quality: gợi ý, khách vẫn chọn phân tích được.
 exports.photoCheck = async (req, res) => {
   try {
     const url = String(req.body?.url || '');
     const angle = ANGLES[req.body?.angle] ? req.body.angle : 'front';
     if (!isAllowedUrl(url)) return res.status(400).json({ success: false, message: 'URL ảnh không hợp lệ' });
     const buffer = await fetchImage(optimizeUrl(url));
-    if (!buffer) return res.status(200).json({ success: true, data: { warnings: [], quality: [] } });
+    if (!buffer) return res.status(200).json({ success: true, data: { blocked: [], warnings: [], quality: [] } });
     const [quality, pose] = await Promise.all([
       imageQuality.check(buffer, cfg.imageQuality).catch(() => null),
       facePose.poseOf(buffer).catch(() => null),
     ]);
-    const warnings = facePose.warningsOf([{ url, angle }], [pose]).map((w) => w.message);
-    res.status(200).json({ success: true, data: { pose: pose?.pose || null, warnings, quality: quality && !quality.ok ? quality.problems.map((p) => imageQuality.MESSAGES[p]) : [] } });
+    const all = facePose.warningsOf([{ url, angle }], [pose]);
+    const blocked = all.filter((w) => BLOCKING_POSE.includes(w.code)).map((w) => w.message);
+    const warnings = all.filter((w) => !BLOCKING_POSE.includes(w.code)).map((w) => w.message);
+    if (!blocked.length && pose?.pose === 'NONE' && (await skinGate.isSkin(url, buffer)) === false) blocked.push(notSkinMessage(angle));
+    res.status(200).json({ success: true, data: { pose: pose?.pose || null, blocked, warnings, quality: quality && !quality.ok ? quality.problems.map((p) => imageQuality.MESSAGES[p]) : [] } });
   } catch (error) {
-    res.status(200).json({ success: true, data: { warnings: [], quality: [] } }); // kiểm tra phụ: lỗi thì bỏ qua, không chặn khách
+    res.status(200).json({ success: true, data: { blocked: [], warnings: [], quality: [] } }); // kiểm tra phụ: lỗi thì bỏ qua, không chặn khách
   }
 };
 exports.detectSession = detectSession;
@@ -266,7 +274,17 @@ exports.analyzeFace = async (req, res) => {
     //     Chỉ cảnh báo, chưa trừ lượt: khách chụp lại hoặc chọn "vẫn phân tích" (ảnh cận da, mặt bị che vẫn phân tích được)
     const selfShot = !req.user || req.user.role === 'CUSTOMER';
     const poses = selfShot ? await measurePoses(buffers) : [];
-    const poseWarnings = selfShot ? facePose.warningsOf(images, poses) : [];
+    const allPose = selfShot ? facePose.warningsOf(images, poses) : [];
+    // Lớp 1 + 2: ảnh Chính diện không thấy mặt, ảnh không thấy mặt mà Gemini xác định không phải da người => không cho phân tích
+    const blocked = allPose.filter((w) => BLOCKING_POSE.includes(w.code));
+    if (selfShot && !blocked.length) {
+      const gates = await Promise.all(images.map((im, i) => (poses[i]?.pose === 'NONE' ? skinGate.isSkin(im.url, buffers[i]) : null)));
+      gates.forEach((g, i) => { if (g === false) blocked.push({ index: i, angle: images[i].angle, code: 'NOT_SKIN', message: notSkinMessage(images[i].angle) }); });
+    }
+    if (blocked.length) {
+      return res.status(422).json({ success: false, code: 'PHOTO_BLOCKED', images: blocked, message: `${blocked.map((w) => w.message).join('. ')}.` });
+    }
+    const poseWarnings = allPose.filter((w) => !BLOCKING_POSE.includes(w.code));
     if (poseWarnings.length && req.body.confirm_pose !== true) {
       return res.status(422).json({ success: false, code: 'POSE_CHECK', images: poseWarnings, message: `${poseWarnings.map((w) => w.message).join('. ')}.` });
     }
@@ -285,6 +303,17 @@ exports.analyzeFace = async (req, res) => {
       concerns,
       groups: presentGroups.map((g) => ({ name: g.name, confirmed: g.confirmed, possible: g.possible })),
     }, candidates)) || ruleAdvice(concerns, candidates);
+
+    // Lớp 3: Gemini (đã xem ảnh) kết luận không phải khuôn mặt người => lưu lượt "rejected" (không tính hạn mức,
+    // không vào lịch sử / hàng chờ bác sĩ), không trả kết quả và sản phẩm gợi ý
+    if (ai_summary?.source === 'ai' && ai_summary.is_face === false) {
+      await AiAnalysis.create({
+        customer_id, patient_profile_id, client_ip: req.ip, source: 'web',
+        image_url: images[0].url, images: images.map((im) => ({ url: im.url, angle: im.angle })),
+        provider: 'Roboflow', status: 'rejected', error_message: 'Ảnh không phải da / khuôn mặt người',
+      });
+      return res.status(422).json({ success: false, code: 'NOT_SKIN', message: 'Ảnh không giống ảnh da hoặc khuôn mặt người nên chưa phân tích. Lượt phân tích CHƯA bị trừ, hãy chụp lại ảnh da mặt.' });
+    }
 
     const record = await AiAnalysis.create({
       customer_id,

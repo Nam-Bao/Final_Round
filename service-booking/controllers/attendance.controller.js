@@ -497,6 +497,23 @@ const reviewFace = async (req, res) => {
   res.json({ message: verdict === 'SAME' ? 'Đã xác nhận đúng người' : (kind === 'IN' ? 'Đã ghi vắng ca này (ảnh không phải nhân viên)' : 'Đã ghi không chấm ra ca (ảnh không phải nhân viên)') });
 };
 
+// [MANAGER] POST /attendance/records/:id/face-recheck { kind: IN | OUT }
+// So lại khuôn mặt cho lượt lúc chấm công chưa so được (ERROR: AI chậm / lỗi), không đổi công, chỉ cập nhật kết quả so
+const recheckFace = async (req, res) => {
+  const kind = req.body?.kind === 'OUT' ? 'OUT' : 'IN';
+  const record = await AttendanceRecord.findByPk(req.params.id);
+  if (!record) return res.status(404).json({ message: 'Không tìm thấy lượt chấm công' });
+  await assertMonthOpen(record.shift_date);
+  const field = kind === 'IN' ? 'face_check' : 'checkout_face_check';
+  if (kind === 'IN' ? record.face_review : record.checkout_face_review) return res.status(400).json({ message: 'Lượt này đã được quản lý xác nhận' });
+  if (record[field]?.status !== 'ERROR') return res.status(400).json({ message: 'Chỉ so lại lượt chưa so được' });
+  const photo = kind === 'IN' ? record.photo_url : record.checkout_photo_url;
+  if (!photo) return res.status(400).json({ message: 'Lượt này không có ảnh chấm công' });
+  const check = await verifyFace(record.employee_id, photo);
+  await record.update({ [field]: check });
+  res.json({ message: check.status === 'ERROR' ? 'Vẫn chưa so được, hãy thử lại sau hoặc xác nhận bằng mắt' : 'Đã so lại khuôn mặt', data: check });
+};
+
 // [MANAGER] GET /attendance/explanations?status= — giải trình vào ca
 const listExplanations = async (req, res) => {
   const where = req.query.status ? { status: String(req.query.status) } : {};
@@ -656,6 +673,6 @@ module.exports = {
   kioskAuth, createKiosk, listKiosks, updateKiosk, kioskStatus, createQr, qrState,
   myToday, myMonth, scanQr, checkIn, createExplanation, createCheckoutRequest,
   dailyBoard, listExplanations, reviewExplanation, listCheckoutRequests, reviewCheckoutRequest, monthlyReport, markAbsences,
-  loadShiftOverrides, listShiftHours, saveShiftHours, deleteShiftHours, reviewFace, FLAGGED,
+  loadShiftOverrides, listShiftHours, saveShiftHours, deleteShiftHours, reviewFace, recheckFace, FLAGGED,
   shiftView, shiftsWithAttendance, monthRange, parseMonth, assertMonthOpen, httpError, MANAGER_ROLES,
 };

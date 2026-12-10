@@ -27,5 +27,10 @@ mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/medical_db'
     app.listen(PORT, () => console.log(`AI Service running on port ${PORT}`));
     require('./services/scanDeletion').startRetentionJob(); // xoá lượt soi quá hạn lưu 2 năm (SCAN_RETENTION_DAYS)
     require('./services/knowledge').start(); // nạp kho kiến thức RAG (chatbot, AI rà soát đơn), cập nhật định kỳ
+    // Nạp sẵn model khuôn mặt: nếu để tới lượt chấm công đầu tiên mới nạp thì lượt đó dễ quá thời gian chờ => "Chưa so được"
+    const started = Date.now();
+    require('./services/faceModels').faceApi()
+      .then(() => console.log(`Đã nạp model khuôn mặt (${Date.now() - started} ms)`))
+      .catch((e) => console.warn('Chưa nạp được model khuôn mặt, sẽ nạp lại ở lần so đầu tiên:', e.message));
   })
   .catch(err => console.error('Database connection error:', err));1

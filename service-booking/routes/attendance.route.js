@@ -37,5 +37,6 @@ router.get('/shift-hours', ...manager, wrap(c.listShiftHours));
 router.put('/shift-hours', ...manager, wrap(c.saveShiftHours));
 router.delete('/shift-hours/:id', ...manager, wrap(c.deleteShiftHours));
 router.post('/records/:id/face-review', ...manager, wrap(c.reviewFace));
+router.post('/records/:id/face-recheck', ...manager, wrap(c.recheckFace)); // so lại lượt chưa so được (ERROR)
 
 module.exports = router;

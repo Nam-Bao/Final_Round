@@ -39,15 +39,16 @@ export function FaceReviewDrawer({ target, onClose, onDone }) {
   const [refs, setRefs] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
+  const [fresh, setFresh] = useState(null); // kết quả sau khi bấm "So lại"
   const r = target?.record;
   const isOut = target?.kind === 'OUT';
   useEffect(() => {
     if (!target) return;
-    setRefs(null); setNote('');
+    setRefs(null); setNote(''); setFresh(null);
     axios.get(`${FACE_API}/${r.employee_id}/reference`, authConfig()).then((res) => setRefs(res.data.data.photos || [])).catch(() => setRefs([]));
   }, [target]);
   if (!target) return null;
-  const check = isOut ? r.checkout_face_check : r.face_check;
+  const check = fresh || (isOut ? r.checkout_face_check : r.face_check);
   const review = isOut ? r.checkout_face_review : r.face_review;
   const submit = async (verdict) => {
     setBusy(verdict);
@@ -56,11 +57,22 @@ export function FaceReviewDrawer({ target, onClose, onDone }) {
       message.success(res.data.message); onDone(); onClose();
     } catch (e) { message.error(errorText(e, 'Không lưu được')); } finally { setBusy(''); }
   };
+  // Lúc chấm công AI chưa so được (chậm / lỗi) => quản lý cho so lại
+  const recheck = async () => {
+    setBusy('RECHECK');
+    try {
+      const res = await axios.post(`${ATT_API}/records/${r.id}/face-recheck`, { kind: target.kind }, { ...authConfig(), timeout: 90000 });
+      setFresh(res.data.data);
+      if (res.data.data?.status === 'ERROR') message.warning(res.data.message); else message.success(res.data.message);
+      onDone();
+    } catch (e) { message.error(errorText(e, 'Không so lại được')); } finally { setBusy(''); }
+  };
   const s = FACE_STATUS[check?.status] || FACE_STATUS.ERROR;
   return (
     <Drawer open width={Math.min(760, window.innerWidth - 40)} title={`Xác nhận ảnh ${isOut ? 'ra' : 'vào'} ca · ${target.name}`} onClose={onClose} destroyOnHidden>
       <Space className="mb-3" wrap>
         <Tag color={s.color}>{s.label}</Tag>
+        {check?.status === 'ERROR' && !review && <Button size="small" loading={busy === 'RECHECK'} onClick={recheck}>So lại</Button>}
         {check?.distance != null && <span className="text-sm text-gray-600">Khoảng cách khuôn mặt <b>{check.distance}</b> (khớp &lt; {check.thresholds?.match ?? 0.45}, cần xem &lt; {check.thresholds?.review ?? 0.6})</span>}
       </Space>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -78,6 +90,8 @@ export function FaceReviewDrawer({ target, onClose, onDone }) {
       </div>
       {review ? (
         <Alert className="mt-4" type={review.verdict === 'SAME' ? 'success' : 'error'} showIcon message={review.verdict === 'SAME' ? 'Đã xác nhận đúng người' : 'Đã xác nhận không phải nhân viên này'} description={`${fmtDateTime(review.at)}${review.note ? ` · ${review.note}` : ''}`} />
+      ) : fresh && !FLAGGED.includes(fresh.status) ? (
+        <Alert className="mt-4" type="success" showIcon message="So lại xong, không cần quản lý xác nhận lượt này" />
       ) : (
         <div className="mt-4 space-y-2">
           <Input.TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Ghi chú (bắt buộc khi chọn 'Không phải nhân viên này', ít nhất 10 ký tự)" />
