@@ -147,7 +147,7 @@ function SessionDetail({ session, onWithdraw, onDelete }) {
             <ul className="list-disc pl-5 text-slate-600 space-y-0.5">{tips.map((t, i) => <li key={i}>{t.tip}</li>)}</ul>
           </div>
         )}
-        {r.ai_summary?.products?.length > 0 && (
+        {r.ai_summary?.is_face !== false && r.ai_summary?.products?.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {r.ai_summary.products.map((p) => <Link key={p.id} to={`/shops/${p.slug}`} className="badge badge-outline py-3 hover:border-primary">{p.name}</Link>)}
           </div>

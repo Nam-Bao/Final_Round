@@ -33,7 +33,7 @@ Yêu cầu:
   Không khuyên dùng thuốc kê đơn, không hứa chữa khỏi.
 - products: chọn tối đa ${MAX_PRODUCTS} sản phẩm trong danh sách ỨNG VIÊN hợp nhất với những gì bạn thấy trên ảnh (ưu tiên vấn đề rõ nhất,
   rồi đến bước cơ bản như làm sạch / chống nắng), ghi đúng product_id. reason: 1 câu ngắn cho khách vì sao hợp. Không chọn sản phẩm chỉ vì đắt.
-- Nếu ảnh không phải khuôn mặt người: is_face = false, observations / care_tips / products để trống, customer_summary nhắc chụp lại.
+- Ảnh chụp cận một vùng da trên mặt (má, trán, cằm, mũi) là hợp lệ: is_face = true. Chỉ khi ảnh không phải người thật (đồ vật, động vật, phong cảnh, sản phẩm, tranh vẽ, ảnh màn hình): is_face = false, observations / care_tips / products để trống, customer_summary nhắc chụp lại.
 - Nếu thấy dấu hiệu nặng (sưng lớn, đau, mủ nhiều, lan rộng): needs_professional_review = true.
 Viết tiếng Việt.`;
 
@@ -129,6 +129,8 @@ ${list.length > 1 ? 'Các ảnh là CÙNG MỘT người chụp ở các góc kh
       const u = result.response.usageMetadata || {};
       console.log(`[Vision] ${name} token: vào ${u.promptTokenCount ?? '?'}, ra ${u.candidatesTokenCount ?? '?'}, suy nghĩ ${u.thoughtsTokenCount ?? 0}`);
       const data = JSON.parse(result.response.text());
+      // Không phải khuôn mặt người: không nhận xét, không lời khuyên, KHÔNG bù sản phẩm theo quy tắc
+      if (data.is_face === false) return { ...data, observations: [], care_tips: [], products: [], source: 'ai', model: name };
       return {
         ...data,
         care_tips: (data.care_tips || []).filter((t) => ['skincare', 'lifestyle', 'diet'].includes(t?.category) && t.tip),

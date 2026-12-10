@@ -60,7 +60,7 @@ const scrub = async (doc, reason) => {
 // Chạy mỗi ngày: xoá lượt soi quá hạn lưu; dọn bia mộ cũ không còn cần
 const runRetention = async () => {
   const before = new Date(Date.now() - RETENTION_DAYS * 86400000);
-  const old = await AiAnalysis.find({ status: { $in: ['success', 'failed'] }, createdAt: { $lt: before } }).limit(500);
+  const old = await AiAnalysis.find({ status: { $in: ['success', 'failed', 'rejected'] }, createdAt: { $lt: before } }).limit(500);
   let n = 0;
   for (const a of old) {
     try { await scrub(a, 'retention'); n++; } catch (e) { console.error('[Lưu trữ] chưa xoá được lượt soi quá hạn, thử lại lần sau:', e.message); break; }
