@@ -42,38 +42,115 @@ const MODEL_LABEL = {
   Article: 'Bài viết', ArticleSubmission: 'Bài bác sĩ gửi', ArticleReview: 'Duyệt bài', Banner: 'Banner', Popup: 'Popup', ClinicInfo: 'Thông tin phòng khám',
 };
 
-const show = (v) => {
-  if (v === null || v === undefined || v === '') return <Typography.Text type="secondary">(trống)</Typography.Text>;
+// Tên trường tiếng Việt (trường không có trong danh sách giữ tên gốc)
+const FIELD_LABEL = {
+  code: 'Mã', status: 'Trạng thái', note: 'Ghi chú', reason: 'Lý do', description: 'Mô tả', name: 'Tên', title: 'Tiêu đề', type: 'Loại',
+  full_name: 'Họ tên', phone: 'Số điện thoại', email: 'Email', gender: 'Giới tính', dob: 'Ngày sinh', relationship: 'Quan hệ', address: 'Địa chỉ',
+  role: 'Vai trò', record_code: 'Mã hồ sơ', password_hash: 'Mật khẩu',
+  appointment_date: 'Ngày hẹn', appointment_time: 'Giờ hẹn', date: 'Ngày', shift_type: 'Ca', symptoms: 'Triệu chứng', diagnosis: 'Chẩn đoán',
+  doctor_notes: 'Ghi chú bác sĩ', follow_up_date: 'Ngày tái khám', session_number: 'Buổi số', cancel_reason: 'Lý do hủy',
+  amount: 'Số tiền', price: 'Giá', total_amount: 'Tổng tiền', discount_amount: 'Giảm giá', shipping_fee: 'Phí ship', deposit_amount: 'Tiền cọc',
+  payment_method: 'Hình thức thanh toán', paid_at: 'Thanh toán lúc', refund_amount: 'Số tiền hoàn', refund_ref: 'Mã giao dịch hoàn',
+  lot_no: 'Số lô', unit_cost: 'Giá nhập', expiry_date: 'Hạn dùng', manufacture_date: 'Ngày sản xuất', quantity: 'Số lượng',
+  quantity_left: 'Còn lại', quantity_received: 'Số lượng nhập', quantity_before: 'Trước điều chỉnh', quantity_after: 'Sau điều chỉnh',
+  stock_quantity: 'Tồn kho', unit: 'Đơn vị', lines: 'Các dòng', items: 'Các mục', delivery_images: 'Ảnh phiếu giao', images: 'Ảnh',
+  expected_date: 'Ngày giao dự kiến', completed_at: 'Hoàn tất lúc', reviewed_at: 'Kiểm tra lúc', review_note: 'Ghi chú kiểm tra',
+  decision_note: 'Ghi chú duyệt', decided_at: 'Duyệt lúc', received_at: 'Nhận lúc', ordered_at: 'Đặt hàng lúc', hold_reason: 'Lý do tạm giữ',
+  week: 'Kỳ kiểm', kind: 'Loại phiếu', month: 'Tháng', locked_at: 'Khóa lúc', content: 'Nội dung', summary: 'Tóm tắt', slug: 'Đường dẫn',
+  // người thực hiện / liên quan (hiện tên)
+  created_by: 'Người tạo', received_by: 'Người nhận', reviewed_by: 'Người kiểm tra', approver_id: 'Người duyệt', cancelled_by: 'Người hủy',
+  adjusted_by: 'Người điều chỉnh', counted_by: 'Người đếm', ordered_by: 'Người đặt hàng', requester_id: 'Người đề xuất', claimed_by: 'Người ghi nhận',
+  verified_by: 'Người xác minh', refunded_by: 'Người hoàn tiền', generated_by: 'Người lập', locked_by: 'Người khóa', paid_by: 'Người chi',
+  customer_id: 'Khách hàng', doctor_id: 'Bác sĩ', employee_id: 'Nhân viên', consultant_id: 'Nhân viên CSKH', technician_id: 'Kỹ thuật viên',
+  expert_id: 'Chuyên gia', user_id: 'Tài khoản', author_id: 'Tác giả',
+  // liên kết tới bản ghi khác (hiện mã ngắn)
+  product_id: 'Sản phẩm', supplier_id: 'Nhà cung cấp', purchase_order_id: 'Đơn đặt hàng', receipt_id: 'Biên bản nhận', purchase_request_id: 'Đề xuất nhập',
+  appointment_id: 'Lịch hẹn', patient_profile_id: 'Hồ sơ người khám', order_id: 'Đơn hàng', invoice_id: 'Hóa đơn', package_id: 'Gói liệu trình',
+  category_id: 'Danh mục', lot_id: 'Lô', request_id: 'Đề xuất', shift_id: 'Ca làm', payroll_id: 'Bảng lương', consultation_id: 'Lịch tư vấn',
+};
+const PERSON_FIELDS = new Set(['created_by', 'received_by', 'reviewed_by', 'approver_id', 'cancelled_by', 'adjusted_by', 'counted_by', 'ordered_by', 'requester_id',
+  'claimed_by', 'verified_by', 'refunded_by', 'generated_by', 'locked_by', 'paid_by', 'customer_id', 'doctor_id', 'employee_id', 'consultant_id',
+  'technician_id', 'expert_id', 'user_id', 'author_id']);
+// Trạng thái hay gặp (giữ mã gốc mờ bên cạnh để tra cứu)
+const VALUE_LABEL = {
+  PENDING: 'Chờ xử lý', PENDING_PAYMENT: 'Chờ thanh toán', PENDING_REVIEW: 'Chờ quản lý kiểm tra', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy',
+  COMPLETED: 'Hoàn thành', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', MATCHED: 'Khớp', REVIEWED: 'Đã xử lý', SENT: 'Đã gửi', PARTIAL: 'Nhận một phần',
+  RECEIVED: 'Đã nhận', REFUNDED: 'Đã hoàn tiền', REFUND_PENDING: 'Chờ hoàn tiền', EXCHANGED: 'Đã đổi hàng', NO_SHOW: 'Khách không đến',
+  IN_PROGRESS: 'Đang thực hiện', WAITING: 'Đang chờ', DRAFT: 'Nháp', LOCKED: 'Đã khóa', PAID: 'Đã chi trả', ACTIVE: 'Đang hoạt động',
+  INACTIVE: 'Ngừng hoạt động', HIDDEN: 'Ẩn', PUBLISHED: 'Đã đăng', VERIFIED: 'Đã xác minh', DISPUTED: 'Sai lệch', SHIPPING: 'Đang giao',
+  PROCESSING: 'Đang xử lý', ARRIVED: 'Đã đến', SCHEDULED: 'Đã xếp lịch', ATTENDED: 'Đã đi làm', ABSENT: 'Vắng',
+  CASH: 'Tiền mặt', TRANSFER: 'Chuyển khoản', VIETQR: 'Chuyển khoản VietQR', POINTS: 'Điểm GlowSkin', COD: 'Thanh toán khi nhận hàng',
+  MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', MORNING: 'Sáng', AFTERNOON: 'Chiều', EVENING: 'Tối', MATERIAL: 'Vật tư', PRODUCT: 'Mỹ phẩm',
+  ...ROLE_LABEL,
+};
+const MONEY_FIELDS = /^(amount|price|unit_cost|total_amount|discount_amount|shipping_fee|deposit_amount|refund_amount|refund_goods|refund_shipping|paid_total|budget|base_salary|rate|ghn_fee|pickup_fee|back_fee|promotional_price)$/;
+const UUID_ONLY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isEmpty = (v) => v === null || v === undefined || v === '' || v === '[]' || v === '{}' || (Array.isArray(v) && !v.length);
+const fieldOrder = (f) => (PERSON_FIELDS.has(f) ? 1 : /_id$/.test(f) ? 2 : 0); // thông tin chính trước, người liên quan, rồi mã liên kết
+
+function Value({ field, v, actors }) {
+  if (isEmpty(v)) return <Typography.Text type="secondary">(trống)</Typography.Text>;
+  if (v === '***') return <Typography.Text type="secondary">(ẩn vì bảo mật)</Typography.Text>;
   if (typeof v === 'boolean') return v ? 'Có' : 'Không';
   const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? dayjs(s).format('HH:mm:ss DD/MM/YYYY') : s;
-};
+  if (UUID_ONLY.test(s)) {
+    const a = PERSON_FIELDS.has(field) ? actors[s] : null;
+    return a
+      ? <span>{a.name} <Typography.Text type="secondary" className="text-xs">({a.role_label})</Typography.Text></span>
+      : <Typography.Text type="secondary" className="font-mono" copyable={{ text: s }}>#{s.slice(0, 8)}</Typography.Text>;
+  }
+  if (/^[[{]/.test(s)) {
+    // Danh sách / dữ liệu lồng nhau: lưu dạng rút gọn, mở ra để xem
+    let n = null;
+    try { const parsed = JSON.parse(s); if (Array.isArray(parsed)) n = parsed.length; } catch { /* chuỗi đã cắt bớt */ }
+    return (
+      <details>
+        <summary className="cursor-pointer text-blue-600">{n != null ? `${n} mục` : 'Dữ liệu chi tiết'} (bấm để xem)</summary>
+        <div className="font-mono text-gray-600 whitespace-pre-wrap break-all mt-1">{s}</div>
+      </details>
+    );
+  }
+  if (MONEY_FIELDS.test(field) && /^-?\d+(\.\d+)?$/.test(s)) return `${Math.round(Number(s)).toLocaleString('vi-VN')}đ`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return dayjs(s).format('HH:mm:ss DD/MM/YYYY');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return dayjs(s).format('DD/MM/YYYY');
+  if (VALUE_LABEL[s]) return <span>{VALUE_LABEL[s]} <Typography.Text type="secondary" className="text-xs">({s})</Typography.Text></span>;
+  return s;
+}
 
-function ChangeList({ row }) {
+const FieldName = ({ f }) => (FIELD_LABEL[f] ? <Tooltip title={f}><span>{FIELD_LABEL[f]}</span></Tooltip> : <span className="font-mono">{f}</span>);
+
+// Mã người dùng trong chi tiết thay đổi (để tra tên)
+const personIds = (rows) => rows.flatMap((r) => (r.changes || []).flatMap((c) => {
+  const vals = c.op === 'update' ? Object.entries(c.diff || {}).flatMap(([f, [a, b]]) => [[f, a], [f, b]]) : Object.entries(c.values || c.set || {});
+  return vals.filter(([f, v]) => PERSON_FIELDS.has(f) && UUID_ONLY.test(String(v))).map(([, v]) => String(v));
+}));
+
+function ChangeList({ row, actors }) {
   const changes = row.changes || [];
   return (
     <div className="space-y-3">
       {!changes.length && <Typography.Text type="secondary">Không có thay đổi dữ liệu chi tiết (thao tác chỉ ghi theo tên).</Typography.Text>}
       {changes.map((c, i) => {
         const [color, label] = OP[c.op] || ['default', c.op];
-        const fields = c.op === 'update' ? Object.entries(c.diff || {}) : c.op === 'create' ? Object.entries(c.values || {}) : c.op === 'bulk-update' ? Object.entries(c.set || {}) : [];
+        const raw = c.op === 'update' ? Object.entries(c.diff || {}) : c.op === 'create' ? Object.entries(c.values || {}) : c.op === 'bulk-update' ? Object.entries(c.set || {}) : [];
+        const fields = raw.filter(([, v]) => c.op === 'update' || !isEmpty(v)).sort(([a], [b]) => fieldOrder(a) - fieldOrder(b));
         return (
           <div key={i} className="border border-gray-200 rounded-lg p-2 bg-white">
             <Space wrap size={4} className="mb-1">
               <Tag color={color}>{label}</Tag>
               <span className="font-medium">{MODEL_LABEL[c.model] || c.model}</span>
               {c.id && <Typography.Text type="secondary" copyable={{ text: c.id }} className="text-xs">#{String(c.id).slice(0, 8)}</Typography.Text>}
-              {c.where && <Typography.Text type="secondary" className="text-xs">điều kiện: {show(c.where)}</Typography.Text>}
+              {c.where && <Typography.Text type="secondary" className="text-xs">điều kiện: {String(c.where)}</Typography.Text>}
             </Space>
             {fields.length > 0 && (
               <table className="text-xs w-full">
                 <tbody>
                   {fields.map(([f, v]) => (
                     <tr key={f} className="border-t border-gray-100 align-top">
-                      <td className="py-1 pr-3 text-gray-500 whitespace-nowrap w-48">{f}</td>
+                      <td className="py-1 pr-3 text-gray-500 whitespace-nowrap w-48"><FieldName f={f} /></td>
                       {c.op === 'update'
-                        ? <td className="py-1 break-all"><span className="line-through text-red-500">{show(v[0])}</span> <ArrowRightOutlined className="mx-1 text-gray-400" /> <span className="text-green-700">{show(v[1])}</span></td>
-                        : <td className="py-1 break-all">{show(v)}</td>}
+                        ? <td className="py-1 break-all"><span className="line-through text-red-500"><Value field={f} v={v[0]} actors={actors} /></span> <ArrowRightOutlined className="mx-1 text-gray-400" /> <span className="text-green-700"><Value field={f} v={v[1]} actors={actors} /></span></td>
+                        : <td className="py-1 break-all"><Value field={f} v={v} actors={actors} /></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -129,12 +206,14 @@ export default function AuditLogPage() {
   };
 
   const loadActors = async (list) => {
-    const ids = [...new Set(list.map((r) => r.actor_id).filter((id) => id && !actors[id]))];
+    const ids = [...new Set([...list.map((r) => r.actor_id), ...personIds(list)].filter((id) => id && !actors[id]))];
     if (!ids.length) return;
-    try {
-      const res = await axios.get(`${API_BASE}/api/identity/users/audit-actors`, { ...auth(), params: { ids: ids.slice(0, 300).join(',') } });
-      setActors((m) => ({ ...m, ...Object.fromEntries((res.data?.data || []).map((u) => [u.id, u])) }));
-    } catch { /* thiếu tên vẫn hiện mã người dùng */ }
+    for (let i = 0; i < ids.length; i += 300) { // API nhận tối đa 300 mã mỗi lần
+      try {
+        const res = await axios.get(`${API_BASE}/api/identity/users/audit-actors`, { ...auth(), params: { ids: ids.slice(i, i + 300).join(',') } });
+        setActors((m) => ({ ...m, ...Object.fromEntries((res.data?.data || []).map((u) => [u.id, u])) }));
+      } catch { /* thiếu tên vẫn hiện mã người dùng */ }
+    }
   };
 
   const load = async () => {
@@ -204,7 +283,7 @@ export default function AuditLogPage() {
       )}
       <Table rowKey="key" size="middle" loading={loading} dataSource={rows} pagination={{ pageSize: 50, showSizeChanger: false }}
         locale={{ emptyText: <Empty description="Không có thao tác nào trong khoảng thời gian này" /> }}
-        expandable={{ expandRowByClick: true, expandedRowRender: (r) => <ChangeList row={r} /> }}
+        expandable={{ expandRowByClick: true, expandedRowRender: (r) => <ChangeList row={r} actors={actors} /> }}
         columns={[
           { title: 'Thời gian', dataIndex: 'at', width: 150, render: (v) => dayjs(v).format('HH:mm:ss DD/MM/YYYY') },
           { title: 'Người thực hiện', key: 'actor', width: 200, render: (_, r) => actorCell(r) },
