@@ -15,4 +15,8 @@ const recordTransaction = ({ externalId, amount, content, receivedAt, code_type,
   received_at: receivedAt ? new Date(receivedAt) : new Date(),
 });
 
-module.exports = { isDuplicateTransaction, recordTransaction };
+// Tiền vào chưa xử lý (thiếu, thừa, chưa khớp) quá số ngày này thì báo quản lý (chuông + nhãn ở trang Đối soát)
+const STALE_DAYS = Number(process.env.BANK_STALE_DAYS) || 7;
+const staleBefore = () => new Date(Date.now() - STALE_DAYS * 24 * 60 * 60 * 1000);
+
+module.exports = { isDuplicateTransaction, recordTransaction, STALE_DAYS, staleBefore };

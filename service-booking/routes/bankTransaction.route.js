@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const { sequelize, BankTransaction, RefundClaim, Appointment, Consultation } = require('../models');
 const { verifyToken, authorizeRoles } = require('../middlewares/auth.middleware.js');
 const { verifyInternal } = require('../middlewares/webhook.middleware.js');
-const { isDuplicateTransaction, recordTransaction } = require('../utils/bankLog');
+const { isDuplicateTransaction, recordTransaction, STALE_DAYS, staleBefore } = require('../utils/bankLog');
 const { OPEN, recordClaim, validateClaimInput, reconcile } = require('../utils/refunds');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
 
@@ -87,7 +87,11 @@ router.get('/', ...staff, async (req, res) => {
         resolved_by_name: people[r.resolved_by]?.name || null, refund_status: claim?.status || null,
       };
     });
-    res.status(200).json({ data, open: await BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES } } }) });
+    const [open, stale] = await Promise.all([
+      BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES } } }),
+      BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES }, received_at: { [Op.lt]: staleBefore() } } }),
+    ]);
+    res.status(200).json({ data, open, stale, stale_days: STALE_DAYS });
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
 });
 
@@ -106,7 +110,12 @@ router.put('/:id/resolve', ...staff, async (req, res) => {
       const invalid = validateClaimInput({ bank_ref: ref, account: req.body.account });
       if (invalid) return res.status(400).json({ message: invalid });
       refundAmount = Math.round(Number(req.body.amount));
-      if (!(refundAmount > 0) || refundAmount > Number(tx.amount)) return res.status(400).json({ message: `Số tiền hoàn phải từ 1đ đến ${Number(tx.amount).toLocaleString('vi-VN')}đ` });
+      // Chuyển thừa: phần còn lại của khoản đã dùng để thanh toán, chỉ được hoàn phần dư ghi trong lý do
+      const excess = tx.status === 'OVERPAID' ? Number((String(tx.reason || '').match(/thừa ([\d.]+)/) || [])[1]?.replace(/\./g, '') || 0) : 0;
+      const maxRefund = excess > 0 ? Math.min(excess, Number(tx.amount)) : Number(tx.amount);
+      if (!(refundAmount > 0) || refundAmount > maxRefund) {
+        return res.status(400).json({ message: excess > 0 ? `Khách chuyển thừa ${maxRefund.toLocaleString('vi-VN')}đ, chỉ hoàn tối đa số này` : `Số tiền hoàn phải từ 1đ đến ${maxRefund.toLocaleString('vi-VN')}đ` });
+      }
     }
     const [count] = await BankTransaction.update(
       { status: 'RESOLVED', resolved_action: action, resolved_ref: ref || null, resolved_note: note, resolved_by: req.user.id, resolved_at: new Date() },

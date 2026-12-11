@@ -9,6 +9,7 @@ const {
 } = require('../models');
 const { FLAGGED } = require('../utils/faceVerify');
 const { OPEN: OPEN_REFUND } = require('../utils/refunds');
+const { STALE_DAYS, staleBefore } = require('../utils/bankLog');
 
 const OPEN_BANK = ['PARTIAL', 'UNMATCHED', 'OVERPAID'];
 const task = (key, label, count, path, topic) => ({ key, label, count, path, topic });
@@ -17,7 +18,7 @@ const managerTasks = async (me, role) => {
   // Ảnh chấm công không khớp / không đọc được ảnh gốc mà quản lý chưa xác nhận (31 ngày gần nhất)
   const flagged = FLAGGED.map((x) => sequelize.escape(x)).join(',');
   const faceWhere = sequelize.literal(`("shift_date" >= CURRENT_DATE - 31) AND ((("face_check"->>'status') IN (${flagged}) AND "face_review" IS NULL) OR (("checkout_face_check"->>'status') IN (${flagged}) AND "checkout_face_review" IS NULL))`);
-  const [refunds, shifts, checkouts, explanations, rules, faces] = await Promise.all([
+  const [refunds, shifts, checkouts, explanations, rules, faces, staleBank] = await Promise.all([
     RefundClaim.count({ where: { status: { [Op.in]: OPEN_REFUND }, claimed_by: { [Op.ne]: me } } }),
     ShiftRequest.count({ where: { status: 'PENDING' } }),
     AttendanceCheckoutRequest.count({ where: { status: 'PENDING' } }),
@@ -25,9 +26,11 @@ const managerTasks = async (me, role) => {
     // Quy tắc an toàn: chỉ quản lý chung duyệt (đã được bác sĩ xem xét + đề xuất của bác sĩ)
     role === 'GEN_MANAGER' ? SafetyRule.count({ where: { status: { [Op.in]: ['REVIEWED', 'PROPOSED'] } } }) : 0,
     AttendanceRecord.count({ where: faceWhere }),
+    BankTransaction.count({ where: { status: { [Op.in]: OPEN_BANK }, received_at: { [Op.lt]: staleBefore() } } }),
   ]);
   return [
     task('refund-claims', 'Khoản hoàn tiền chờ đối chiếu', refunds, '/bank-transactions', 'bank'),
+    task('bank-stale', `Tiền vào chưa xử lý quá ${STALE_DAYS} ngày`, staleBank, '/bank-transactions', 'bank'),
     task('shift-requests', 'Yêu cầu đổi / nghỉ ca chờ duyệt', shifts, '/schedule', 'shift-requests'),
     task('attendance', 'Giải trình / về sớm chờ duyệt', checkouts + explanations, '/attendance-management', 'attendance'),
     task('attendance-faces', 'Ảnh chấm công cần xác nhận đúng người', faces, '/attendance-management', 'attendance'),
