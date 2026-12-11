@@ -53,6 +53,7 @@ export default function BankTransactionsPage() {
   const [tab, setTab] = useState('OPEN');
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(0);
+  const [stale, setStale] = useState({ count: 0, days: 7 }); // tiền vào chưa xử lý quá N ngày
   const [refundOpen, setRefundOpen] = useState(0);
   const [loading, setLoading] = useState(false);
   const [resolving, setResolving] = useState(null);
@@ -139,7 +140,11 @@ export default function BankTransactionsPage() {
       ]);
       setRows(res.data.data || []);
       if (refundTab) setRefundOpen(res.data.open || 0);
-      else { setOpen(res.data.open || 0); if (refunds) setRefundOpen(refunds.data.open || 0); }
+      else {
+        setOpen(res.data.open || 0);
+        if (res.data.stale_days) setStale({ count: res.data.stale || 0, days: res.data.stale_days });
+        if (refunds) setRefundOpen(refunds.data.open || 0);
+      }
     } catch (err) { message.error(err.response?.data?.message || 'Không tải được giao dịch'); }
     finally { setLoading(false); }
   }, [tab, refundTab, returnTab, receiptTab]);
@@ -189,6 +194,9 @@ export default function BankTransactionsPage() {
       render: (_, r) => (
         <>
           <Tag color={STATUS[r.status]?.color}>{STATUS[r.status]?.text}</Tag>
+          {['PARTIAL', 'UNMATCHED', 'OVERPAID'].includes(r.status) && dayjs().diff(dayjs(r.received_at), 'day') >= stale.days && (
+            <Tag color="red">Quá {stale.days} ngày chưa xử lý</Tag>
+          )}
           {r.refund_status && <Tag color={REFUND_STATUS[r.refund_status].color}>{REFUND_STATUS[r.refund_status].text}</Tag>}
           {r.reason && <div className="text-xs text-gray-500 mt-1">{r.reason}</div>}
           {r.resolved_action && (
@@ -252,6 +260,10 @@ export default function BankTransactionsPage() {
 
   return (
     <Card title="Đối soát tiền">
+      {!refundTab && stale.count > 0 && (
+        <Alert className="mb-3" type="error" showIcon message={`${stale.count} khoản tiền vào đã quá ${stale.days} ngày chưa xử lý`}
+          description="Không ai liên hệ nhận tiền: quản lý tra sao kê hoặc app ngân hàng theo mã tham chiếu để biết tên, số tài khoản người chuyển, rồi chuyển trả với nội dung HOAN + mã và ghi lại bằng nút Xử lý. Chỉ chọn Không phải tiền của khách khi đã xác minh rõ." />
+      )}
       {!refundTab && open > 0 && <Alert className="mb-3" type="warning" showIcon message={`Có ${open} khoản tiền chưa xử lý`} description="Liên hệ khách theo thông tin ở cột Khách hàng. Khách chuyển thiếu hoặc chuyển sau khi hết giữ chỗ: hoàn tiền, hoặc xác nhận cọc thủ công rồi ghi lại tại đây. Khách chuyển thừa: lịch hoặc đơn đã được xác nhận, chỉ cần hoàn phần dư." />}
       {refundTab && (
         <Alert className="mb-3" type="info" showIcon message="Khoản hoàn chỉ được xác minh khi ngân hàng báo tiền ra đúng nội dung HOAN và đúng số tiền"

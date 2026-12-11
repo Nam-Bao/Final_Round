@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const { sequelize, BankTransaction, RefundClaim, Appointment, Consultation } = require('../models');
 const { verifyToken, authorizeRoles } = require('../middlewares/auth.middleware.js');
 const { verifyInternal } = require('../middlewares/webhook.middleware.js');
-const { isDuplicateTransaction, recordTransaction } = require('../utils/bankLog');
+const { isDuplicateTransaction, recordTransaction, STALE_DAYS, staleBefore } = require('../utils/bankLog');
 const { OPEN, recordClaim, validateClaimInput, reconcile } = require('../utils/refunds');
 const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
 
@@ -87,7 +87,11 @@ router.get('/', ...staff, async (req, res) => {
         resolved_by_name: people[r.resolved_by]?.name || null, refund_status: claim?.status || null,
       };
     });
-    res.status(200).json({ data, open: await BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES } } }) });
+    const [open, stale] = await Promise.all([
+      BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES } } }),
+      BankTransaction.count({ where: { status: { [Op.in]: OPEN_STATUSES }, received_at: { [Op.lt]: staleBefore() } } }),
+    ]);
+    res.status(200).json({ data, open, stale, stale_days: STALE_DAYS });
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
 });
 
