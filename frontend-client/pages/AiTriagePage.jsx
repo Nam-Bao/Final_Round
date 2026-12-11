@@ -18,8 +18,8 @@ const TIP_GROUPS = [
 // 1 lượt soi = tối đa 3 ảnh của cùng một người, mỗi ảnh một góc chụp; tính 1 lượt hạn mức
 const ANGLES = [
   { key: 'front', label: 'Chính diện', hint: 'Nhìn thẳng, thấy cả khuôn mặt' },
-  { key: 'left', label: 'Má trái', hint: 'Quay mặt sang phải, thấy rõ má trái' },
-  { key: 'right', label: 'Má phải', hint: 'Quay mặt sang trái, thấy rõ má phải' },
+  { key: 'left', label: 'Má trái', hint: 'Quay mặt sang phải, thấy rõ má trái và mắt' },
+  { key: 'right', label: 'Má phải', hint: 'Quay mặt sang trái, thấy rõ má phải và mắt' },
 ];
 
 export default function AiTriagePage() {
@@ -152,7 +152,7 @@ export default function AiTriagePage() {
 Kết quả có thể không chính xác. Lượt phân tích CHƯA bị trừ.
 
 Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
-        if (again) { setIsAnalyzing(false); return handleAnalyzeAI(true, confirmPose); }
+        if (again) return await handleAnalyzeAI(true, confirmPose); // chờ lượt mới xong rồi finally mới tắt "đang phân tích"
         const firstBad = error.response.data.images?.[0]?.angle;
         if (firstBad) setActiveAngle(firstBad);
         return;
@@ -177,7 +177,7 @@ Bấm "OK" để vẫn phân tích, "Hủy" để chụp lại ảnh đó.`);
 Lượt phân tích CHƯA bị trừ. Ảnh đúng góc giúp kết quả chính xác hơn.
 
 Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da), "Hủy" để chụp lại.`);
-        if (again) { setIsAnalyzing(false); return handleAnalyzeAI(ignoreQuality, true); }
+        if (again) return await handleAnalyzeAI(ignoreQuality, true);
         const firstBad = error.response.data.images?.[0]?.angle;
         if (firstBad) setActiveAngle(firstBad);
         return;
@@ -295,7 +295,10 @@ Bấm "OK" để vẫn phân tích (ví dụ ảnh chụp cận một vùng da),
         <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleUpload} />
 
         <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
-          <h2 className="text-lg font-bold text-slate-800">Khu vực Phân Tích Khuyết Điểm Da</h2>
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">Khu vực Phân Tích Khuyết Điểm Da</h2>
+            {!result && <p className="text-sm text-slate-500 mt-0.5">Vui lòng nhấn vào ô bên dưới để tải ảnh.</p>}
+          </div>
           {result && (
             <button type="button" onClick={newSession} className="btn btn-sm btn-outline flex items-center gap-2">
               <ImagePlus className="w-4 h-4" /> Lượt soi mới

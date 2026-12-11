@@ -7,6 +7,7 @@ const sharp = require('sharp');
 const { generate } = require('./gemini');
 
 const DAILY_CAP = Number(process.env.SKIN_GATE_DAILY_CAP || 200);
+const MAX_WAIT_MS = Number(process.env.SKIN_GATE_MAX_WAIT_MS || 8000); // tổng thời gian chờ (generate tự thử lại / đổi model nên phải chặn tổng)
 const TTL_MS = 60 * 60 * 1000;
 const cache = new Map(); // url => { isSkin, at }
 let day = new Date().toDateString();
@@ -32,10 +33,14 @@ const isSkin = async (url, buffer) => {
   calls++;
   try {
     const small = await sharp(buffer, { failOn: 'none' }).rotate().resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
-    const { text } = await generate({
+    const ask = generate({
       contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: small.toString('base64') } }, { text: PROMPT }] }],
-      maxOutputTokens: 256, temperature: 0, timeout: 15000, json: true,
+      maxOutputTokens: 256, temperature: 0, timeout: MAX_WAIT_MS, json: true,
     });
+    ask.catch(() => {}); // hết giờ chờ thì bỏ, lỗi đến sau không làm sập tiến trình
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`quá ${MAX_WAIT_MS / 1000} giây`)), MAX_WAIT_MS); });
+    const { text } = await Promise.race([ask, late]).finally(() => clearTimeout(timer));
     const v = JSON.parse(text.replace(/^```(json)?|```$/g, '').trim())?.is_skin;
     return typeof v === 'boolean' ? remember(url, v) : null;
   } catch (e) {
