@@ -622,6 +622,13 @@ const getConsultantQueues = async (req, res) => {
     const credits = await Consultation.findAll({
       where: { credit_appointment_id: { [Op.in]: appointments.map(a => a.id) } }, attributes: ['credit_appointment_id', 'deposit_amount'], raw: true
     });
+    // Bill chờ chuyển khoản mà khách đã chuyển thiếu: CSKH thấy số đã nhận và số còn thiếu
+    const partials = await partialCheckoutTxs(invoices.filter((inv) => inv.pending_checkout).map((inv) => inv.appointment_id));
+    const withReceived = (aptId, p) => {
+      if (!p) return null;
+      const txs = partials.filter((x) => x.matched_id === aptId);
+      return { ...p, received_amount: txs.reduce((s, x) => s + Number(x.amount), 0), received_tx_ids: txs.map((x) => x.id) };
+    };
 
     appointments.forEach(apt => {
       const customerInfo = allUsers.find(u => u.id === apt.customer_id);
@@ -638,7 +645,7 @@ const getConsultantQueues = async (req, res) => {
         deposit_paid,
         consult_credit: credits.filter(c => c.credit_appointment_id === apt.id).reduce((s, c) => s + Number(c.deposit_amount), 0),
         // Bill đã lập, chờ khách chuyển khoản (nội dung "HD xxxxxx")
-        pending_transfer: invoice?.pending_checkout || null,
+        pending_transfer: withReceived(apt.id, invoice?.pending_checkout),
         // Đơn bác sĩ kê (để CSKH biết mục nào thêm ngoài đơn, thuốc kê đơn nào được bán)
         doctor_medicines: (apt.doctor_prescription?.medicines || apt.prescribed_medicines || []).map((m) => (typeof m === 'string' ? m : m.product_id))
       };
@@ -1593,6 +1600,11 @@ const checkoutAppointment = async (req, res) => {
   res.status(r.status).json(r.body);
 };
 
+// Khoản chuyển thiếu của bill thu tiền sau khám (mã HD) chưa được hoàn hay gắn vào bill
+const partialCheckoutTxs = (aptIds) => (aptIds.length
+  ? BankTransaction.findAll({ where: { code_type: 'CHECKOUT', status: 'PARTIAL', matched_id: { [Op.in]: aptIds } }, order: [['received_at', 'ASC']] })
+  : Promise.resolve([]));
+
 const pendingInvoiceOf = async (aptId) => {
   const invoice = await Invoice.findOne({ where: { appointment_id: aptId } });
   return invoice?.pending_checkout ? invoice : null;
@@ -1647,7 +1659,8 @@ const confirmPendingTransfer = async (req, res) => {
         });
       }
     }
-    res.status(r.status).json(r.status === 200 ? { ...r.body, message: paid.method === 'MANUAL' ? 'Đã chốt bill. Khoản thu chờ quản lý đối chiếu sao kê' : 'Đã chốt bill theo giao dịch ngân hàng' } : r.body);
+    const excess = r.status === 200 && txs.length ? Math.max(0, paid.amount - Number(r.body.bill.amount_due_now)) : 0;
+    res.status(r.status).json(r.status === 200 ? { ...r.body, excess, message: paid.method === 'MANUAL' ? 'Đã chốt bill. Khoản thu chờ quản lý đối chiếu sao kê' : 'Đã chốt bill theo giao dịch ngân hàng' } : r.body);
   } catch (error) { res.status(500).json({ message: 'Lỗi server', error: error.message }); }
 };
 
@@ -1671,13 +1684,29 @@ const handleCheckoutTransfer = async (content, amount, externalId) => {
   if (pending.length > 1) return { ...base, status: 'UNMATCHED', reason: 'Mã trùng nhiều bill, cần CSKH gắn tay' };
   const invoice = pending[0];
   const p = invoice.pending_checkout;
-  if (amount < Number(p.amount)) return { ...base, status: 'PARTIAL', matched_id: invoice.appointment_id, reason: `Chuyển thiếu: bill cần ${Number(p.amount).toLocaleString('vi-VN')}đ` };
-  const r = await finalizePending(invoice, { method: 'BANK', status: 'VERIFIED', amount, external_id: externalId || null });
+  // Khách chuyển thiếu rồi chuyển thêm phần còn lại (cùng nội dung HD): cộng dồn các khoản thiếu chưa xử lý của bill này
+  const earlier = await partialCheckoutTxs([invoice.appointment_id]);
+  const total = amount + earlier.reduce((s, x) => s + Number(x.amount), 0);
+  const vndText = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
+  if (total < Number(p.amount)) {
+    return {
+      ...base, status: 'PARTIAL', matched_id: invoice.appointment_id,
+      reason: `Chuyển thiếu: bill cần ${vndText(p.amount)}${earlier.length ? `, đã nhận tổng ${vndText(total)}` : ''}, còn thiếu ${vndText(Number(p.amount) - total)}`,
+    };
+  }
+  const paid = { method: 'BANK', status: 'VERIFIED', amount: total, external_id: externalId || null, ...(earlier.length ? { tx_ids: earlier.map((x) => x.id) } : {}) };
+  const r = await finalizePending(invoice, paid);
   if (r.status !== 200) {
     // Tiền đã về nhưng chưa chốt được (VD hết hàng, giá đổi): bill vẫn chờ, CSKH sửa bill rồi gắn giao dịch này
     return { ...base, status: 'UNMATCHED', matched_id: invoice.appointment_id, reason: `Tiền đã về cho bill HD ${code} nhưng chưa chốt được: ${r.body.message}. CSKH sửa bill rồi gắn giao dịch này` };
   }
-  const excess = amount - Number(r.body.bill.amount_due_now);
+  if (earlier.length) {
+    await BankTransaction.update(
+      { status: 'MATCHED', reason: `Gộp với khoản chuyển thêm sau đó, đã chốt bill HD ${code}`, resolved_at: new Date() },
+      { where: { id: earlier.map((x) => x.id), status: 'PARTIAL' } },
+    );
+  }
+  const excess = total - Number(r.body.bill.amount_due_now);
   return excess > 0
     ? { ...base, status: 'OVERPAID', matched_id: invoice.appointment_id, reason: `Chuyển thừa ${excess.toLocaleString('vi-VN')}đ, cần hoàn phần dư` }
     : { ...base, status: 'MATCHED', matched_id: invoice.appointment_id };

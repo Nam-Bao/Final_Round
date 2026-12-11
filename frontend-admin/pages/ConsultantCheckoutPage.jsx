@@ -69,14 +69,20 @@ export default function ConsultantCheckoutPage() {
           const aptId = waitingId.current;
           waitingId.current = null;
           setSelectedCustomer((cur) => (cur?.id === aptId ? null : cur));
-          showPrint(aptId, 'Đã nhận tiền chuyển khoản, bill đã chốt');
+          showPrint(aptId, 'Đã nhận tiền chuyển khoản, bill đã chốt', await overpaidOf(aptId));
+        } else {
+          // Bill đang chờ chuyển khoản: cập nhật số tiền khách đã chuyển (chuyển thiếu)
+          setSelectedCustomer((cur) => {
+            const fresh = cur?.pending_transfer && leads.find((l) => l.id === cur.id);
+            return fresh?.pending_transfer ? { ...cur, pending_transfer: { ...cur.pending_transfer, ...fresh.pending_transfer } } : cur;
+          });
         }
       }
     } catch (error) { console.error('Lỗi tải dữ liệu', error); }
   };
 
   useEffect(() => { fetchData(); }, []);
-  useLiveRefresh(['appointments'], fetchData);
+  useLiveRefresh(['appointments', 'bank'], fetchData);
 
   // Hủy mã nếu giỏ hàng thay đổi
   useEffect(() => {
@@ -89,9 +95,23 @@ export default function ConsultantCheckoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItems.services, selectedItems.packages, selectedItems.medicines]);
 
-  const showPrint = (aptId, title = 'Đã chốt bill') => Modal.confirm({
+  // Bill tự chốt khi tiền về: khách chuyển thừa thì giao dịch ghi "Chuyển thừa X đ" ở Đối soát
+  const overpaidOf = async (aptId) => {
+    try {
+      const res = await axios.get(`${API_BASE}/api/booking/bank-transactions`, { ...auth(), params: { status: 'OPEN' } });
+      const tx = (res.data.data || []).find((t) => t.status === 'OVERPAID' && t.code_type === 'CHECKOUT' && t.matched_id === aptId);
+      return tx ? Number((String(tx.reason || '').match(/thừa ([\d.]+)/) || [])[1]?.replace(/\./g, '') || 0) : 0;
+    } catch { return 0; }
+  };
+
+  const showPrint = (aptId, title = 'Đã chốt bill', excess = 0) => Modal.confirm({
     title, icon: <PrinterOutlined />, okText: 'In phiếu thanh toán', cancelText: 'Đóng',
-    content: <div>In phiếu thanh toán đưa khách. Cần đơn thuốc thì <Button type="link" className="p-0" onClick={() => openPrint('prescription', aptId)}>in đơn thuốc</Button>.</div>,
+    content: (
+      <div>
+        {excess > 0 && <Alert className="mb-2" type="warning" showIcon message={`Khách chuyển thừa ${vnd(excess)}`} description="Hoàn phần dư cho khách ở trang Đối soát & hoàn tiền (giao dịch có nhãn Chuyển thừa)." />}
+        In phiếu thanh toán đưa khách. Cần đơn thuốc thì <Button type="link" className="p-0" onClick={() => openPrint('prescription', aptId)}>in đơn thuốc</Button>.
+      </div>
+    ),
     onOk: () => openPrint('invoice', aptId),
   });
 
@@ -143,6 +163,8 @@ export default function ConsultantCheckoutPage() {
   // Thuốc cần bác sĩ kê chỉ hiện khi bác sĩ đã kê trong lần khám này
   const sellable = products.filter((p) => !p.is_prescription || doctorMeds.includes(p.id));
   const pending = selectedCustomer?.pending_transfer || null;
+  const received = Number(pending?.received_amount || 0);                    // khách đã chuyển thiếu cho bill này
+  const remaining = Math.max(0, Number(pending?.amount || 0) - received);     // còn phải chuyển
 
   // Thu chuyển khoản: gắn giao dịch / xác nhận tay / bỏ bill chờ
   const transferAct = async (path, body = {}) => {
@@ -157,7 +179,7 @@ export default function ConsultantCheckoutPage() {
         const aptId = selectedCustomer.id;
         waitingId.current = null;
         setSelectedCustomer(null);
-        showPrint(aptId);
+        showPrint(aptId, 'Đã chốt bill', Number(res.data.excess || 0));
       }
       setLinkOpen(false); setManualOpen(false);
       fetchData();
@@ -165,7 +187,7 @@ export default function ConsultantCheckoutPage() {
     finally { setLoading(false); }
   };
   const openLink = async () => {
-    setChosenTxs([]);
+    setChosenTxs(pending?.received_tx_ids || []); // khoản khách đã chuyển thiếu cho bill này: chọn sẵn
     setLinkOpen(true);
     try {
       const res = await axios.get(`${API_BASE}/api/booking/bank-transactions`, { ...auth(), params: { status: 'OPEN' } });
@@ -234,6 +256,7 @@ export default function ConsultantCheckoutPage() {
         message.info(res.data.message);
         waitingId.current = selectedCustomer.id;
         setSelectedCustomer({ ...selectedCustomer, pending_transfer: { ...res.data.transfer, selected_services: selectedItems.services, selected_packages: selectedItems.packages, selected_medicines: selectedItems.medicines, created_at: new Date().toISOString() } });
+        fetchData(); // khách có thể đã chuyển thiếu cho bill trước đó (cùng mã HD)
         return;
       }
       message.success(`Chốt Sale thành công! Đã thu: ${Number(res.data.bill?.amount_due_now || 0).toLocaleString('vi-VN')} ₫`);
@@ -472,15 +495,22 @@ export default function ConsultantCheckoutPage() {
 
                     {pending ? (
                        <div className="mt-auto p-3 rounded border border-blue-300 bg-white text-center space-y-2">
-                          <Text strong className="block text-blue-700">Chờ khách chuyển khoản</Text>
-                          {qrUrl(pending.amount, pending.content || `HD ${pending.code}`)
-                             ? <img alt="VietQR" className="mx-auto w-48 h-48 object-contain" src={qrUrl(pending.amount, pending.content || `HD ${pending.code}`)} />
-                             : <Alert type="warning" showIcon message="Chưa cấu hình tài khoản nhận (VITE_BANK_ID, VITE_ACCOUNT_NO) nên không hiện mã QR" />}
-                          <div>Số tiền: <b className="text-lg">{vnd(pending.amount)}</b></div>
+                          <Text strong className="block text-blue-700">{received > 0 ? 'Chờ khách chuyển phần còn thiếu' : 'Chờ khách chuyển khoản'}</Text>
+                          {received > 0 && (remaining > 0
+                             ? <Alert type="warning" showIcon className="text-left" message={`Khách đã chuyển ${vnd(received)}, còn thiếu ${vnd(remaining)}`}
+                                 description="Đưa khách mã QR bên dưới để chuyển phần còn thiếu, cùng nội dung. Tiền về đủ thì hệ thống tự cộng các khoản và chốt bill." />
+                             : <Alert type="info" showIcon className="text-left" message={`Khách đã chuyển đủ ${vnd(received)}`}
+                                 description="Bill đổi sau khi khách chuyển nên chưa tự chốt. Bấm nút chọn giao dịch bên dưới để chốt." />)}
+                          {remaining > 0 && (qrUrl(remaining, pending.content || `HD ${pending.code}`)
+                             ? <img alt="VietQR" className="mx-auto w-48 h-48 object-contain" src={qrUrl(remaining, pending.content || `HD ${pending.code}`)} />
+                             : <Alert type="warning" showIcon message="Chưa cấu hình tài khoản nhận (VITE_BANK_ID, VITE_ACCOUNT_NO) nên không hiện mã QR" />)}
+                          {received > 0
+                             ? <div>Bill: {vnd(pending.amount)} · Còn phải chuyển: <b className="text-lg">{vnd(remaining)}</b></div>
+                             : <div>Số tiền: <b className="text-lg">{vnd(pending.amount)}</b></div>}
                           <div>Nội dung: <Text strong copyable>{pending.content || `HD ${pending.code}`}</Text></div>
                           <Text type="secondary" className="block text-xs">Ngân hàng báo tiền về đúng nội dung, đủ tiền thì hệ thống tự chốt bill (tạo buổi dịch vụ, đơn mỹ phẩm) và báo ở đây.</Text>
                           <Space direction="vertical" className="w-full">
-                             <Button block onClick={openLink}>Khách chuyển sai nội dung: chọn giao dịch</Button>
+                             <Button block onClick={openLink}>Khách chuyển sai nội dung hoặc thiếu tiền: chọn giao dịch</Button>
                              <Button block onClick={() => { setManualRef(''); setManualOpen(true); }}>Ngân hàng chưa báo: xác nhận tay</Button>
                              <Popconfirm title="Bỏ bill chờ chuyển khoản? (để thu tiền mặt hoặc sửa bill)" onConfirm={() => transferAct('cancel-transfer')}>
                                 <Button block danger loading={loading}>Bỏ bill chờ</Button>
@@ -514,7 +544,7 @@ export default function ConsultantCheckoutPage() {
 
       <Modal title="Gắn giao dịch ngân hàng vào bill" open={linkOpen} onCancel={() => setLinkOpen(false)} cancelText="Đóng" width={760}
         okText="Chốt bill theo giao dịch đã chọn" okButtonProps={{ loading, disabled: !chosenTxs.length }} onOk={() => transferAct('confirm-transfer', { tx_ids: chosenTxs })}>
-        <p className="text-sm text-gray-500 mb-2">Khoản tiền vào ngân hàng đã báo nhưng không tự khớp (khách ghi sai nội dung, chuyển 2 lần). Tổng tiền chọn phải đủ {vnd(pending?.amount)}.</p>
+        <p className="text-sm text-gray-500 mb-2">Khoản tiền vào ngân hàng đã báo nhưng không tự khớp (khách ghi sai nội dung, chuyển thiếu rồi chuyển thêm, chuyển 2 lần). Khoản khách đã chuyển thiếu cho bill này được chọn sẵn. Tổng tiền chọn phải đủ {vnd(pending?.amount)}; chọn thừa thì phần dư hoàn ở Đối soát.</p>
         <Table rowKey="id" size="small" dataSource={openTxs} pagination={{ pageSize: 8 }}
           rowSelection={{ selectedRowKeys: chosenTxs, onChange: (keys) => setChosenTxs(keys.slice(0, 3)) }}
           columns={[
