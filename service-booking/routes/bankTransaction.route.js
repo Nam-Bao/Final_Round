@@ -106,7 +106,12 @@ router.put('/:id/resolve', ...staff, async (req, res) => {
       const invalid = validateClaimInput({ bank_ref: ref, account: req.body.account });
       if (invalid) return res.status(400).json({ message: invalid });
       refundAmount = Math.round(Number(req.body.amount));
-      if (!(refundAmount > 0) || refundAmount > Number(tx.amount)) return res.status(400).json({ message: `Số tiền hoàn phải từ 1đ đến ${Number(tx.amount).toLocaleString('vi-VN')}đ` });
+      // Chuyển thừa: phần còn lại của khoản đã dùng để thanh toán, chỉ được hoàn phần dư ghi trong lý do
+      const excess = tx.status === 'OVERPAID' ? Number((String(tx.reason || '').match(/thừa ([\d.]+)/) || [])[1]?.replace(/\./g, '') || 0) : 0;
+      const maxRefund = excess > 0 ? Math.min(excess, Number(tx.amount)) : Number(tx.amount);
+      if (!(refundAmount > 0) || refundAmount > maxRefund) {
+        return res.status(400).json({ message: excess > 0 ? `Khách chuyển thừa ${maxRefund.toLocaleString('vi-VN')}đ, chỉ hoàn tối đa số này` : `Số tiền hoàn phải từ 1đ đến ${maxRefund.toLocaleString('vi-VN')}đ` });
+      }
     }
     const [count] = await BankTransaction.update(
       { status: 'RESOLVED', resolved_action: action, resolved_ref: ref || null, resolved_note: note, resolved_by: req.user.id, resolved_at: new Date() },

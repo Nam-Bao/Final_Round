@@ -147,11 +147,10 @@ export default function BankTransactionsPage() {
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(['bank'], load);
 
-  // Chuyển thừa: mặc định hoàn phần dư (ghi trong lý do), còn lại hoàn toàn bộ
-  const refundDefault = (r) => {
-    const excess = r.status === 'OVERPAID' ? Number((String(r.reason || '').match(/thừa ([\d.]+)/) || [])[1]?.replace(/\./g, '') || 0) : 0;
-    return excess > 0 ? excess : Number(r.amount);
-  };
+  // Chuyển thừa: phần dư ghi trong lý do ("Chuyển thừa 10.000đ"); phần còn lại của khoản đã dùng để thanh toán
+  const excessOf = (r) => (r?.status === 'OVERPAID' ? Number((String(r.reason || '').match(/thừa ([\d.]+)/) || [])[1]?.replace(/\./g, '') || 0) : 0);
+  // Số hoàn mặc định và tối đa: chuyển thừa thì chỉ phần dư, còn lại toàn bộ khoản
+  const refundDefault = (r) => excessOf(r) || Number(r?.amount || 0);
 
   const submit = async () => {
     try {
@@ -173,7 +172,12 @@ export default function BankTransactionsPage() {
 
   const txColumns = [
     { title: 'Thời gian', dataIndex: 'received_at', width: 130, render: (v) => dayjs(v).format('HH:mm DD/MM/YYYY') },
-    { title: 'Số tiền', dataIndex: 'amount', width: 110, align: 'right', render: (v) => <b>{money(v)}</b> },
+    {
+      title: 'Số tiền', dataIndex: 'amount', width: 120, align: 'right',
+      render: (v, r) => (excessOf(r) > 0 && ['OVERPAID'].includes(r.status)
+        ? <><b className="text-purple-700">{money(excessOf(r))}</b><div className="text-xs text-purple-700">cần hoàn</div><div className="text-xs text-gray-500">khoản chuyển {money(v)}</div></>
+        : <b>{money(v)}</b>),
+    },
     {
       title: 'Nội dung chuyển khoản', dataIndex: 'content', width: 220,
       render: (v, r) => <><div>{v}</div>{r.reference_code && <div className="text-xs text-gray-500">Mã tham chiếu: {r.reference_code}</div>}</>,
@@ -301,6 +305,10 @@ export default function BankTransactionsPage() {
 
       <Modal title="Xử lý khoản tiền" open={!!resolving} onCancel={() => setResolving(null)} onOk={submit} okText="Lưu" cancelText="Đóng" destroyOnHidden>
         <p className="mb-1"><b>{money(resolving?.amount)}</b> <Text type="secondary">{resolving?.content}</Text></p>
+        {excessOf(resolving) > 0 && (
+          <Alert className="mb-2" type="warning" showIcon message={`Khách chuyển thừa ${money(excessOf(resolving))}: chỉ hoàn phần này`}
+            description={`${money(Number(resolving.amount) - excessOf(resolving))} của khoản chuyển đã dùng để thanh toán.`} />
+        )}
         {resolving?.customer && <p className="mb-2 text-sm">Khách: <b>{resolving.customer.name}</b> {resolving.customer.phone}</p>}
         <Radio.Group className="flex flex-col gap-1 mb-3" value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })}>
           {Object.entries(ACTION).map(([value, label]) => <Radio key={value} value={value}>{label}</Radio>)}
@@ -310,7 +318,7 @@ export default function BankTransactionsPage() {
             <RefundTransferNote sourceId={resolving?.id} amount={form.amount} />
             <div className="mb-2 flex items-center gap-2">
               <span className="text-sm">Số tiền hoàn</span>
-              <InputNumber min={1} max={Number(resolving?.amount || 0)} value={form.amount} onChange={(v) => setForm({ ...form, amount: v || 0 })}
+              <InputNumber min={1} max={refundDefault(resolving)} value={form.amount} onChange={(v) => setForm({ ...form, amount: v || 0 })}
                 formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} parser={(v) => v.replace(/\./g, '')} style={{ width: 160 }} addonAfter="đ" />
             </div>
             <Input className="mb-2" maxLength={200} placeholder="Tài khoản nhận hoàn: ngân hàng - số tài khoản - chủ tài khoản" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })} />

@@ -1640,6 +1640,13 @@ const confirmPendingTransfer = async (req, res) => {
       if (txs.length !== txIds.length) return res.status(400).json({ message: 'Giao dịch không còn chờ xử lý hoặc không phải tiền vào' });
       const sum = txs.reduce((s, x) => s + Number(x.amount), 0);
       if (sum < Number(p.amount)) return res.status(400).json({ message: `Tổng giao dịch ${sum.toLocaleString('vi-VN')}đ ít hơn số cần thu ${Number(p.amount).toLocaleString('vi-VN')}đ` });
+      // Chọn dư giao dịch (bỏ 1 khoản vẫn đủ tiền): khoản thừa phải để lại Đối soát hoàn nguyên khoản, không gộp vào bill
+      const smallest = Math.min(...txs.map((x) => Number(x.amount)));
+      if (txs.length > 1 && sum - smallest >= Number(p.amount)) {
+        return res.status(400).json({ message: 'Chọn dư giao dịch: bỏ bớt một khoản thì vẫn đủ tiền. Chỉ chọn các khoản cần để đủ số cần thu' });
+      }
+      // Khoản lớn nhất đặt cuối: phần thừa ghi vào khoản này nên luôn nhỏ hơn số tiền của nó
+      txs.sort((a, b) => Number(a.amount) - Number(b.amount));
       paid = { method: 'BANK', status: 'VERIFIED', amount: sum, tx_ids: txs.map((x) => x.id), by: req.user.id };
     } else {
       const ref = String(req.body.bank_ref || '').trim();
