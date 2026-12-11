@@ -13,6 +13,12 @@ const getModelNames = () => [
 ].filter((name, index, arr) => name && arr.indexOf(name) === index);
 
 const MAX_PRODUCTS = 3;
+// Model vừa báo quá tải / hết lượt / quá giờ => bỏ qua trong 10 phút, dùng thẳng model dự phòng
+// (Gemini quá tải thường trả 503 sau ~30 giây, mỗi lượt soi phải chờ thêm khoảng đó nếu cứ thử model chính)
+const COOL_DOWN_MS = 10 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = Number(process.env.VISION_TIMEOUT_MS || 30000);
+const coolUntil = new Map(); // model => thời điểm được thử lại
+const overloaded = (err) => [429, 500, 503, 504].includes(err?.status) || /overload|high demand|unavailable|timeout|aborted|quota/i.test(err?.message || '');
 
 const SYSTEM = `Bạn là trợ lý chăm sóc da của phòng khám da liễu GlowSkin, viết nhận xét cho CHÍNH KHÁCH HÀNG đọc sau khi họ tự chụp ảnh da mặt.
 Bạn KHÔNG phải bác sĩ và KHÔNG chẩn đoán bệnh. Bạn nhận: ảnh, kết quả khoanh vùng tự động (có thể sai hoặc bỏ sót) và danh sách sản phẩm ỨNG VIÊN đã được hệ thống lọc theo vấn đề da.
@@ -118,13 +124,15 @@ ${list.length > 1 ? 'Các ảnh là CÙNG MỘT người chụp ở các góc kh
 
   const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
   let lastError;
-  for (const name of getModelNames()) {
+  const names = getModelNames();
+  const ready = names.filter((n) => (coolUntil.get(n) || 0) <= Date.now());
+  for (const name of ready.length ? ready : names.slice(-1)) {
     try {
       const model = genAI.getGenerativeModel({
         model: name,
         systemInstruction: SYSTEM,
         generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 4096, temperature: 0.3 },
-      });
+      }, { timeout: REQUEST_TIMEOUT_MS });
       const result = await model.generateContent(parts);
       const u = result.response.usageMetadata || {};
       console.log(`[Vision] ${name} token: vào ${u.promptTokenCount ?? '?'}, ra ${u.candidatesTokenCount ?? '?'}, suy nghĩ ${u.thoughtsTokenCount ?? 0}`);
@@ -140,6 +148,7 @@ ${list.length > 1 ? 'Các ảnh là CÙNG MỘT người chụp ở các góc kh
       };
     } catch (err) {
       lastError = err; // model quá tải / hết lượt / không có => thử model dự phòng
+      if (overloaded(err) && name !== names[names.length - 1]) coolUntil.set(name, Date.now() + COOL_DOWN_MS);
       console.error(`[Vision] Gemini ${name}:`, err.status || '', err.message);
     }
   }
