@@ -50,9 +50,10 @@ const findPatientProfile = async (req, customer_id, patient_profile_id) => {
   const url = req.user.role === 'CUSTOMER'
     ? `${GATEWAY_URL}/api/identity/profile/patients`
     : `${GATEWAY_URL}/api/identity/profile/patients/user/${encodeURIComponent(customer_id)}`;
-  // identity trả lỗi (không có quyền / không tìm thấy) -> coi như hồ sơ không hợp lệ
+  // identity trả lỗi 4xx (không có quyền / không tìm thấy) -> coi như hồ sơ không hợp lệ;
+  // lỗi 5xx (gateway/identity trục trặc) -> ném lỗi để báo khách thử lại, không báo nhầm "hồ sơ không hợp lệ"
   const profRes = await axios.get(url, { headers: { Authorization: req.headers.authorization } })
-    .catch(err => { if (err.response) return { data: { data: [] } }; throw err; });
+    .catch(err => { if (err.response && err.response.status < 500) return { data: { data: [] } }; throw err; });
   return (profRes.data?.data || []).find(p => p.id === patient_profile_id) || null;
 };
 
@@ -201,9 +202,15 @@ const calculateCheckoutBill = async ({ invoice, selected_services, selected_pack
 class WalkInError extends Error {
   constructor(message, status = 400, extra = {}) { super(message); this.status = status; this.extra = extra; }
 }
-const walkInFail = (res, error) => (error instanceof WalkInError || error instanceof points.PointError
-  ? res.status(error.status).json({ message: error.message, ...error.extra })
-  : res.status(500).json({ message: 'Lỗi server', error: error.message }));
+// Lớp chặn cuối trong CSDL: unique index "appointments_slot_uq" (devops/sql/lich-kham-khong-trung-gio.sql) không cho 2 lịch
+// còn hiệu lực cùng bác sĩ + ngày + giờ. Bình thường khóa bác sĩ + ngày đã chặn trước; lỗi này chỉ xảy ra nếu có đường ghi quên khóa.
+const SLOT_UNIQUE_INDEX = 'appointments_slot_uq';
+const isSlotTaken = (error) => error?.name === 'SequelizeUniqueConstraintError' && (error.original || error.parent)?.constraint === SLOT_UNIQUE_INDEX;
+const walkInFail = (res, error) => {
+  if (error instanceof WalkInError || error instanceof points.PointError) return res.status(error.status).json({ message: error.message, ...error.extra });
+  if (isSlotTaken(error)) return res.status(409).json({ message: 'Giờ này vừa có người đặt, vui lòng chọn giờ khác' });
+  return res.status(500).json({ message: 'Lỗi server', error: error.message });
+};
 
 // Thứ tự vào phòng: khách đến thẳng theo giờ được chuyển vào hàng chờ. Khách đặt trước tính theo giờ hẹn, sớm hơn NEXT_BOOKED_WARNING_MINUTES phút
 // nên khách hẹn sắp tới giờ đã có mặt được khám trước khách đến thẳng, còn khách hẹn đến rất sớm không chen trước người hẹn sớm hơn.
@@ -216,7 +223,22 @@ const queueTime = (a) => {
   return (queued && queued.isAfter(at) ? queued : at).subtract(NEXT_BOOKED_WARNING_MINUTES, 'minute');
 };
 const byQueue = (a, b) => queueTime(a).valueOf() - queueTime(b).valueOf();
-const lockDoctor = (doctorId, today, transaction) => sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', { replacements: { key: `${doctorId}:${today}` }, transaction });
+// Khóa lịch của 1 bác sĩ trong 1 ngày (khóa của transaction: commit / rollback là tự nhả).
+// Chờ khóa tối đa LOCK_WAIT_MS: khóa bị giữ bất thường (phiên treo, ai đó khóa tay trong pgAdmin...) thì báo khách thử lại
+// thay vì quay "đang tải" mãi, và trả kết nối về pool để các chức năng khác của booking không bị treo theo.
+const LOCK_WAIT_MS = 5000;
+const lockDoctor = async (doctorId, day, transaction) => {
+  await sequelize.query(`SET LOCAL lock_timeout = '${LOCK_WAIT_MS}ms'`, { transaction });
+  try {
+    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', { replacements: { key: `${doctorId}:${day}` }, transaction });
+  } catch (error) {
+    if ((error.original || error.parent)?.code === '55P03') { // lock_not_available: hết thời gian chờ khóa
+      throw new WalkInError('Lịch của bác sĩ ngày này đang được cập nhật, vui lòng thử lại sau ít phút', 503, { code: 'SLOT_BUSY' });
+    }
+    throw error;
+  }
+  await sequelize.query('SET LOCAL lock_timeout = DEFAULT', { transaction }); // chỉ giới hạn câu xin khóa, các câu sau như cũ
+};
 
 // [DOCTOR] PUT /appointments/:id/start-exam — bác sĩ bấm Bắt đầu khám: mỗi bác sĩ chỉ khám 1 khách tại một thời điểm
 const startExam = async (req, res) => {
@@ -365,7 +387,9 @@ const validateAppointmentSlot = async ({ doctor_id, appointment_date, appointmen
   }
   if (!doctor_id) return null;
 
-  const shifts = await WorkShift.findAll({ where: { employee_id: doctor_id, date: appointment_date, status: { [Op.in]: WORKING_SHIFT_STATUSES } }, raw: true });
+  // Phải đi cùng transaction: gọi trong lúc giữ khóa bác sĩ mà xin kết nối mới thì khi nhiều người đặt cùng lúc,
+  // mọi kết nối của pool đều đang chờ khóa => kẹt (deadlock pool) tới khi hết hạn chờ kết nối
+  const shifts = await WorkShift.findAll({ where: { employee_id: doctor_id, date: appointment_date, status: { [Op.in]: WORKING_SHIFT_STATUSES } }, raw: true, transaction });
   if (!shifts.some(s => (EXAM_SLOTS[s.shift_type] || []).includes(time))) {
     return { status: 400, message: 'Bác sĩ không có lịch làm việc vào giờ này, vui lòng chọn giờ khác' };
   }
