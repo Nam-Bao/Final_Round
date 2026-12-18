@@ -2,18 +2,20 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { User, Profile, PatientProfile, WalkInClaim, sequelize } = require('../models');
 const { getSecret } = require('../middlewares/auth.middleware.js');
+const { normEmail, findUserByEmail } = require('../utils/normEmail');
 
 const MAX_CLAIM_ATTEMPTS = 5;
 
 const register = async (req, res) => {
   try {
-    const { email, password, full_name, phone } = req.body;
+    const { password, full_name, phone } = req.body || {};
+    const email = normEmail(req.body?.email); // lưu chữ thường: Nam@gmail.com và nam@gmail.com là một tài khoản
 
     if (!email || !password || !full_name) {
       return res.status(400).json({ message: 'Vui lòng nhập đủ email, mật khẩu và họ tên' });
     }
 
-    const existingUser = await User.findOne({ where: { email } });
+    const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return res.status(409).json({ message: 'Email này đã được sử dụng' });
     }
@@ -77,18 +79,14 @@ const register = async (req, res) => {
 const login = async (req, res) => {
   // [Toàn bộ logic hàm Login giữ nguyên như cũ của bạn]
   try {
-    const { email, password } = req.body;
+    const { password } = req.body || {};
+    const email = normEmail(req.body?.email);
 
     if (!email || !password) {
       return res.status(400).json({ message: 'Vui lòng nhập email và mật khẩu' });
     }
 
-    const user = await User.findOne({ 
-      where: { email },
-      include: [
-        { model: Profile } 
-      ] 
-    });
+    const user = await findUserByEmail(email, { include: [{ model: Profile }] });
     
     // Cùng 1 thông báo cho "sai email" và "sai mật khẩu" để không lộ email nào đã đăng ký
     const isMatch = user ? await bcrypt.compare(password, user.password_hash) : false;
