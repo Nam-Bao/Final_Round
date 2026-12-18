@@ -53,6 +53,10 @@ const Appointment = sequelize.define('Appointment', {
     arrived_at: { type: DataTypes.DATE },    // giờ khách đến thẳng vào danh sách chờ
     queued_at: { type: DataTypes.DATE },     // giờ CSKH chuyển khách vào hàng chờ của bác sĩ
     exam_started_at: { type: DataTypes.DATE }, // giờ bác sĩ bấm Bắt đầu khám
+    // Khách đến khám ngay tại quầy thay cho 1 lịch hẹn ngày sau (walk-in): lịch được thay; cọc của lịch đó chuyển sang lần khám này
+    // lúc bác sĩ bấm Hoàn tất khám (transferred_deposit = số cọc đã chuyển, trừ vào hóa đơn lúc chốt)
+    transfer_from_id: { type: DataTypes.UUID },
+    transferred_deposit: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0 },
     status: {
         type: DataTypes.ENUM('PENDING_PAYMENT', 'PENDING', 'CONFIRMED', 'CHECK_IN', 'WAITING', 'IN_PROGRESS', 'WAITING_FOR_SALE', 'COMPLETED', 'CANCELLED', 'NEEDS_RESCHEDULE', 'NO_SHOW'),
         defaultValue: 'PENDING_PAYMENT'
@@ -89,8 +93,9 @@ const AppointmentCancellation = sequelize.define('AppointmentCancellation', {
     reason: { type: DataTypes.TEXT },
     previous_status: { type: DataTypes.STRING, allowNull: false },     // trạng thái lịch lúc bị hủy
     deposit_paid: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 },
-    // NONE: chưa đóng cọc | FORFEITED: khách mất cọc | REFUND_PENDING: chờ CSKH hoàn | REFUNDED: đã hoàn
-    deposit_outcome: { type: DataTypes.ENUM('NONE', 'FORFEITED', 'REFUND_PENDING', 'REFUNDED', 'POINTS'), allowNull: false }, // POINTS: cọc đã đổi thành Điểm GlowSkin
+    // NONE: chưa đóng cọc | FORFEITED: khách mất cọc | REFUND_PENDING: chờ CSKH hoàn | REFUNDED: đã hoàn | POINTS: cọc đã đổi thành Điểm GlowSkin
+    // TRANSFERRED: khách đã khám sớm tại quầy thay cho lịch này, cọc chuyển sang lần khám đó (Appointment.transfer_from_id)
+    deposit_outcome: { type: DataTypes.ENUM('NONE', 'FORFEITED', 'REFUND_PENDING', 'REFUNDED', 'POINTS', 'TRANSFERRED'), allowNull: false },
     forfeit_acknowledged: { type: DataTypes.BOOLEAN, defaultValue: false }, // khách đã xác nhận biết sẽ mất cọc
     refund_ref: { type: DataTypes.STRING },   // mã giao dịch chuyển khoản hoàn cọc
     refund_note: { type: DataTypes.TEXT },

@@ -318,6 +318,11 @@ export default function ConsultantWorkspacePage() {
                           <Tag icon={<ClockCircleOutlined />} color="default">{activeTab === 'walkIn' ? `Đến ${dayjs(item.arrived_at).format('HH:mm')}` : String(item.appointment_time).slice(0, 5)}</Tag>
                           {activeTab === 'walkIn' && <Tag color="warning">Đã chờ {dayjs().diff(dayjs(item.arrived_at), 'minute')} phút</Tag>}
                           {activeTab === 'walkIn' && <Tag color={item.exam_fee ? 'blue' : 'green'}>{item.exam_fee ? 'Thu phí sau khám' : 'Miễn phí khám'}</Tag>}
+                          {activeTab === 'walkIn' && item.transfer_from && (
+                            <Tag color="purple" title="Khi bác sĩ hoàn tất khám, lịch hẹn này tự hủy và cọc trừ vào hóa đơn hôm nay">
+                              Thay lịch {item.transfer_from.appointment_time} {dayjs(item.transfer_from.appointment_date).format('DD/MM')}{item.transfer_from.deposit > 0 ? ` · cọc ${Number(item.transfer_from.deposit).toLocaleString('vi-VN')}đ` : ''}
+                            </Tag>
+                          )}
                           
                           {activeTab === 'reschedule' && <Tag color="error">Cần đổi lịch</Tag>}
                           {activeTab === 'checkIn' && <Tag color="processing">Đang chờ phục vụ</Tag>}

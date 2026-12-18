@@ -38,6 +38,7 @@ const {
   returnToQueue,
   getDoctorBoard,
   createWalkIn,
+  getTransferable,
   inviteWalkIn,
   getRescheduleSlots,
   customerRescheduleAppointment,
@@ -54,6 +55,7 @@ router.get('/my-today', verifyToken, authorizeRoles('DOCTOR'), getMyTodayAppoint
 router.get('/my-history', verifyToken, getMyHistory);
 router.get('/my-reminders', verifyToken, authorizeRoles('CUSTOMER'), getMyReminders);
 router.get('/walk-in/doctor-board', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), getDoctorBoard);
+router.get('/walk-in/transferable', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), getTransferable); // lịch ngày sau khám thay được
 router.post('/walk-in', verifyToken, authorizeRoles('CONSULTANT', 'GEN_MANAGER', 'ADMIN'), createWalkIn);
 router.get('/taken-slots', getTakenSlots);
 // Lịch do phòng khám hủy, chờ CSKH hoàn cọc cho khách

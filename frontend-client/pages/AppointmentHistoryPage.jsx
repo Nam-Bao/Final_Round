@@ -33,6 +33,14 @@ function CancellationNotice({ cancellation }) {
       </div>
     );
   }
+  if (cancellation.deposit_outcome === 'TRANSFERRED') {
+    return (
+      <div className="bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-xs text-sky-800 max-w-md">
+        {cancellation.reason || 'Bạn đã khám tại quầy thay cho lịch này.'}
+        {Number(cancellation.deposit_paid) > 0 && <> Tiền cọc <b>{amount}</b> đã được trừ vào hóa đơn lần khám đó.</>}
+      </div>
+    );
+  }
   if (cancellation.deposit_outcome === 'POINTS') {
     return (
       <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-800 max-w-md">

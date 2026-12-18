@@ -477,7 +477,11 @@ export default function ConsultantCheckoutPage() {
                     </div>
                     {depositPaid > 0 && (
                        <div className="flex justify-between mb-2 text-green-600">
-                          <Text className="text-green-600">Đã cọc khi đặt lịch:</Text>
+                          <Text className="text-green-600">
+                            {Number(selectedCustomer?.transferred_deposit || 0) > 0 && selectedCustomer?.transfer_from
+                              ? `Cọc chuyển từ lịch ${selectedCustomer.transfer_from.appointment_time} ${selectedCustomer.transfer_from.appointment_date.split('-').reverse().join('/')}:`
+                              : 'Đã cọc khi đặt lịch:'}
+                          </Text>
                           <Text strong className="text-green-600">- {depositPaid.toLocaleString('vi-VN')} ₫</Text>
                        </div>
                     )}

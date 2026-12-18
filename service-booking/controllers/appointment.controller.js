@@ -163,7 +163,7 @@ class CheckoutError extends Error {}
 
 // Tính hóa đơn chốt sale từ giá trong DB: phí khám + dịch vụ/gói/thuốc, tiền cọc đã thu được trừ đúng 1 lần.
 // selected_medicines đã được normalizeMedicines; báo lỗi nếu sản phẩm không còn bán hoặc không đủ hàng.
-const calculateCheckoutBill = async ({ invoice, selected_services, selected_packages, selected_medicines }) => {
+const calculateCheckoutBill = async ({ invoice, selected_services, selected_packages, selected_medicines, transferred = 0 }) => {
   const [services, packages, productsRes] = await Promise.all([
     selected_services.length ? SpaService.findAll({ where: { id: selected_services }, raw: true }) : [],
     selected_packages.length ? TreatmentPackage.findAll({ where: { id: selected_packages }, raw: true }) : [],
@@ -186,12 +186,14 @@ const calculateCheckoutBill = async ({ invoice, selected_services, selected_pack
   };
   const items_total = scope_values.SPA_SERVICE + scope_values.TREATMENT_PACKAGE + scope_values.PRODUCT;
   const exam_fee = getExamFee(invoice);
-  const deposit_paid = getDepositPaid(invoice);
+  // Cọc của lịch này + cọc chuyển từ lịch hẹn ngày sau (khách khám sớm tại quầy thay cho lịch đó)
+  const transferred_deposit = Number(transferred || 0);
+  const deposit_paid = getDepositPaid(invoice) + transferred_deposit;
   // Cọc buổi tư vấn chuyên gia đã gắn vào lịch khám này = tiền khách đã trả trước
   const consult_credit = invoice?.appointment_id ? await getCreditForAppointment(invoice.appointment_id) : 0;
 
   return {
-    exam_fee, deposit_paid, consult_credit, items_total, scope_values, gross: exam_fee + items_total,
+    exam_fee, deposit_paid, transferred_deposit, consult_credit, items_total, scope_values, gross: exam_fee + items_total,
     // Dòng chi tiết để lưu vào hoá đơn (báo cáo doanh thu theo dịch vụ / gói)
     service_items: services.map((s) => ({ id: s.id, name: s.name, price: Number(s.price) })),
     package_items: packages.map((p) => ({ id: p.id, name: p.name, price: Number(p.promotional_price || p.price), sessions: p.total_sessions })),
@@ -306,7 +308,7 @@ const getMyTodayAppointments = async (req, res) => {
       return {
         ...apt,
         exam_fee: getExamFee(invoice),
-        deposit_paid: getDepositPaid(invoice),
+        deposit_paid: getDepositPaid(invoice) + Number(apt.transferred_deposit || 0),
         customer_name: patientProfile?.full_name || customerInfo?.Profile?.full_name || 'Khách vãng lai',
         customer_phone: patientProfile?.phone || customerInfo?.Profile?.phone || 'Chưa cập nhật',
         dob: patientProfile?.dob || customerInfo?.Profile?.dob || null,
@@ -646,6 +648,20 @@ const getConsultantQueues = async (req, res) => {
     const credits = await Consultation.findAll({
       where: { credit_appointment_id: { [Op.in]: appointments.map(a => a.id) } }, attributes: ['credit_appointment_id', 'deposit_amount'], raw: true
     });
+    // Lượt khám tại quầy thay cho lịch hẹn ngày sau: CSKH thấy lịch cũ và cọc dự kiến / đã chuyển
+    const fromIds = appointments.map((a) => a.transfer_from_id).filter(Boolean);
+    const fromApts = fromIds.length ? await Appointment.findAll({ where: { id: fromIds }, raw: true }) : [];
+    const transferOf = (apt) => {
+      const from = apt.transfer_from_id && fromApts.find((x) => x.id === apt.transfer_from_id);
+      if (!from) return null;
+      const transferred = Number(apt.transferred_deposit || 0);
+      return {
+        id: from.id, appointment_date: from.appointment_date, appointment_time: String(from.appointment_time).slice(0, 5), status: from.status,
+        // Đã hoàn tất khám: số đã chuyển; chưa: số dự kiến (cọc hiện có của lịch cũ)
+        done: apt.status !== 'CHECK_IN' && from.status === 'CANCELLED' && transferred > 0,
+        deposit: transferred || getDepositPaid(invoices.find((inv) => inv.appointment_id === from.id)),
+      };
+    };
     // Bill chờ chuyển khoản mà khách đã chuyển thiếu: CSKH thấy số đã nhận và số còn thiếu
     const partials = await partialCheckoutTxs(invoices.filter((inv) => inv.pending_checkout).map((inv) => inv.appointment_id));
     const withReceived = (aptId, p) => {
@@ -659,7 +675,7 @@ const getConsultantQueues = async (req, res) => {
       const patientProfile = customerInfo?.PatientProfiles?.find(p => p.id === apt.patient_profile_id);
       const invoice = invoices.find(inv => inv.appointment_id === apt.id);
       const exam_fee = getExamFee(invoice);
-      const deposit_paid = getDepositPaid(invoice);
+      const deposit_paid = getDepositPaid(invoice) + Number(apt.transferred_deposit || 0);
 
       const enrichedApt = {
         ...apt,
@@ -668,6 +684,7 @@ const getConsultantQueues = async (req, res) => {
         exam_fee,
         deposit_paid,
         consult_credit: credits.filter(c => c.credit_appointment_id === apt.id).reduce((s, c) => s + Number(c.deposit_amount), 0),
+        transfer_from: transferOf(apt),
         // Bill đã lập, chờ khách chuyển khoản (nội dung "HD xxxxxx")
         pending_transfer: withReceived(apt.id, invoice?.pending_checkout),
         // Đơn bác sĩ kê (để CSKH biết mục nào thêm ngoài đơn, thuốc kê đơn nào được bán)
@@ -699,6 +716,7 @@ const rescheduleAppointment = async (req, res) => {
     // Dời lịch chuyển lịch sang "đã xác nhận": lịch chưa trả cọc hoặc khách đang ở danh sách chờ không đi qua đây
     if (['PENDING_PAYMENT', 'CHECK_IN'].includes(apt.status)) return res.status(409).json({ message: 'Lịch này chưa đủ điều kiện dời: đang chờ cọc hoặc đang ở danh sách chờ' });
     await sequelize.transaction(async (t) => {
+      await lockForReservation(apt.id, t);
       await lockSlot(doctor_id || apt.doctor_id, appointment_date || apt.appointment_date, t);
       throwSlotError(await validateSlotChange(apt, { doctor_id: doctor_id || undefined, appointment_date, appointment_time }, t));
       apt.doctor_id = doctor_id || apt.doctor_id;
@@ -881,12 +899,29 @@ const finishExam = async (req, res) => {
     apt.doctor_prescription = { medicines: apt.prescribed_medicines, services: apt.prescribed_services, packages: apt.prescribed_packages, doctor_id: req.user.id, at: new Date() };
     apt.follow_up_date = /^\d{4}-\d{2}-\d{2}$/.test(String(follow_up_date || '').slice(0, 10)) ? String(follow_up_date).slice(0, 10) : null;
     
-    apt.status = 'WAITING_FOR_SALE';
-    await apt.save();
+    // Chuyển sang chờ thu ngân + (khám tại quầy thay cho lịch ngày sau) hủy lịch cũ, chuyển cọc: cùng 1 transaction.
+    // Khóa dòng lịch và kiểm tra lại trạng thái: bấm Hoàn tất 2 lần thì lần sau bị từ chối, cọc không chuyển 2 lần.
+    let transfer = null;
+    try {
+      await sequelize.transaction(async (t) => {
+        const locked = await Appointment.findByPk(apt.id, { transaction: t, lock: t.LOCK.UPDATE });
+        if (!locked || locked.status !== 'IN_PROGRESS') throw new WalkInError('Lịch khám này đã được hoàn tất', 409);
+        apt.status = 'WAITING_FOR_SALE';
+        if (apt.transfer_from_id) transfer = await transferDeposit(apt, req.user, t);
+        await apt.save({ transaction: t });
+      });
+    } catch (err) {
+      if (err instanceof WalkInError) return res.status(err.status).json({ message: err.message });
+      throw err;
+    }
+    if (transfer?.done) {
+      sendEmail('APPOINTMENT_TRANSFERRED', apt.customer_id, `APT_TRANSFERRED:${transfer.from.appointment_id}`,
+        { ...transfer.from, new_appointment_id: apt.id, new_date: apt.appointment_date, deposit: transfer.deposit });
+    }
     if (safetyWarnings.length) {
       await SafetyOverride.create({ appointment_id: apt.id, patient_profile_id: apt.patient_profile_id, doctor_id: req.user.id, warnings: safetyWarnings, reason: safetyReason });
     }
-    res.status(200).json({ message: 'Khám xong, đã lưu Hồ sơ Y tế và chuyển Thu Ngân', data: apt });
+    res.status(200).json({ message: 'Khám xong, đã lưu Hồ sơ Y tế và chuyển Thu Ngân', data: apt, transfer });
     // Lượt soi da AI chưa xác nhận => giao cho bác sĩ này xác nhận sau (trang "Xác nhận soi da", hạn 48 giờ).
     // Không chờ kết quả; service AI lỗi thì bác sĩ vẫn thấy lượt soi chờ xác nhận trong tab Soi da AI của khách.
     if (apt.patient_profile_id && req.user.role === 'DOCTOR') {
@@ -913,6 +948,7 @@ const updateAppointment = async (req, res) => {
     if (!apt) return res.status(404).json({ message: 'Không tìm thấy lịch hẹn' });
     if (CLOSED_STATUSES.includes(apt.status)) return res.status(409).json({ message: CLOSED_MESSAGE });
     await sequelize.transaction(async (t) => {
+      await lockForReservation(apt.id, t);
       await lockSlot(doctor_id !== undefined ? doctor_id : apt.doctor_id, appointment_date || apt.appointment_date, t);
       throwSlotError(await validateSlotChange(apt, { doctor_id, appointment_date, appointment_time }, t));
       apt.doctor_id = doctor_id !== undefined ? doctor_id : apt.doctor_id;
@@ -986,6 +1022,7 @@ const customerRescheduleAppointment = async (req, res) => {
       return res.status(400).json({ message: 'Giờ mới trùng với giờ đang đặt' });
     }
     await sequelize.transaction(async (t) => {
+      await lockForReservation(apt.id, t);
       await lockSlot(apt.doctor_id, appointment_date, t);
       throwSlotError(await validateAppointmentSlot({ doctor_id: apt.doctor_id, appointment_date, appointment_time, isCustomer: true, excludeId: apt.id, transaction: t }));
       await apt.update({ appointment_date, appointment_time, customer_reschedule_count: 1 }, { transaction: t });
@@ -1054,6 +1091,7 @@ const cancelAppointment = async (req, res) => {
     const apt = await Appointment.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!apt) throw new CancelError('Không tìm thấy lịch hẹn', 404);
     if (isCustomer && apt.customer_id !== req.user.id) throw new CancelError('Bạn không có quyền hủy lịch của người khác', 403);
+    if (await reservingWalkIn(apt.id, t)) throw new CancelError(RESERVED_MESSAGE, 409, { code: 'RESERVED_FOR_WALK_IN' });
 
     // Lịch online đã trả tiền nằm ở hàng chờ bác sĩ (WAITING): khách tự hủy được nếu chưa tới giờ khám
     const start = dayjs(`${apt.appointment_date} ${String(apt.appointment_time).slice(0, 5)}`);
@@ -1290,6 +1328,84 @@ const releaseStaleWalkIns = async (today) => {
   });
 };
 
+// ===== KHÁM NGAY TẠI QUẦY THAY CHO LỊCH HẸN NGÀY SAU =====
+// Khách có lịch hẹn ngày sau nhưng đến quầy muốn khám ngay: walk-in ghi transfer_from_id = lịch đó.
+// Lịch cũ chỉ bị hủy (cọc chuyển sang lần khám này, deposit_outcome = TRANSFERRED) khi bác sĩ bấm Hoàn tất khám;
+// khách bỏ về trước đó thì lịch cũ còn nguyên. Trong lúc lượt khám tại quầy còn mở, lịch cũ bị "giữ": khách / CSKH
+// không hủy / đổi được (chặn khách tự hủy lấy điểm rồi vẫn được trừ cọc ở lần khám này).
+const TRANSFERABLE_STATUSES = ['PENDING', 'CONFIRMED', 'WAITING', 'NEEDS_RESCHEDULE'];
+const OPEN_WALK_IN_STATUSES = ['CHECK_IN', 'WAITING', 'IN_PROGRESS'];
+const RESERVED_MESSAGE = 'Lịch này đang được dùng cho lượt khám tại quầy hôm nay (tiền cọc sẽ trừ vào lần khám đó), chưa hủy / đổi được. Nếu khách không khám nữa, CSKH ghi khách rời đi trước.';
+// Đổi lịch / sửa lịch: khóa dòng lịch rồi mới kiểm tra "đang được giữ cho lượt khám tại quầy".
+// Không khóa thì CSKH vừa tạo lượt tại quầy (đang giữ khóa dòng, chưa commit) vẫn lọt qua kiểm tra, đổi lịch xong sau khi lượt kia commit.
+const lockForReservation = async (aptId, transaction) => {
+  await Appointment.findByPk(aptId, { attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE });
+  if (await reservingWalkIn(aptId, transaction)) throw new WalkInError(RESERVED_MESSAGE, 409, { code: 'RESERVED_FOR_WALK_IN' });
+};
+const transferableWhere = ({ customer_id, patient_profile_id, today }) => ({
+  customer_id, patient_profile_id, appointment_date: { [Op.gt]: today }, status: { [Op.in]: TRANSFERABLE_STATUSES },
+  [Op.or]: [{ source: null }, { source: { [Op.ne]: WALK_IN } }],
+});
+// Lượt khám tại quầy HÔM NAY đang mở dùng lịch này để chuyển cọc (null nếu không có).
+// Chỉ tính lượt của hôm nay: lượt bỏ quên từ hôm trước (vd. còn ở hàng chờ bác sĩ) không giữ lịch mãi.
+const openWalkInWhere = (extra) => ({ ...extra, source: WALK_IN, status: { [Op.in]: OPEN_WALK_IN_STATUSES }, appointment_date: dayjs().format('YYYY-MM-DD') });
+const reservingWalkIn = (aptId, transaction) => Appointment.findOne({
+  where: openWalkInWhere({ transfer_from_id: aptId }), attributes: ['id'], raw: true, transaction,
+});
+const shortCode = (id) => String(id || '').replace(/-/g, '').slice(0, 6).toUpperCase();
+
+// [CSKH] GET /appointments/walk-in/transferable?customer_id=&patient_profile_id= — lịch ngày sau của hồ sơ này, chuyển được sang khám ngay hôm nay
+const getTransferable = async (req, res) => {
+  try {
+    const { customer_id, patient_profile_id } = req.query;
+    if (!customer_id || !patient_profile_id) return res.status(400).json({ message: 'Thiếu khách hàng hoặc hồ sơ người khám' });
+    const today = dayjs().format('YYYY-MM-DD');
+    const rows = await Appointment.findAll({ where: transferableWhere({ customer_id, patient_profile_id, today }), order: [['appointment_date', 'ASC'], ['appointment_time', 'ASC']], raw: true });
+    if (!rows.length) return res.status(200).json({ data: [] });
+    const ids = rows.map((a) => a.id);
+    const [invoices, credits, reserved, doctors] = await Promise.all([
+      Invoice.findAll({ where: { appointment_id: ids }, raw: true }),
+      Consultation.findAll({ where: { credit_appointment_id: ids }, attributes: ['credit_appointment_id', 'deposit_amount'], raw: true }),
+      Appointment.findAll({ where: openWalkInWhere({ transfer_from_id: ids }), attributes: ['transfer_from_id'], raw: true }),
+      fetchDoctors(req).catch(() => []),
+    ]);
+    const data = rows.filter((a) => !reserved.some((r) => r.transfer_from_id === a.id)).map((a) => {
+      const doctor = doctors.find((d) => d.id === a.doctor_id);
+      return {
+        id: a.id, appointment_date: a.appointment_date, appointment_time: String(a.appointment_time).slice(0, 5), status: a.status, online: isOnlineAppointment(a),
+        doctor_id: a.doctor_id, doctor_name: doctor ? (doctor.Profile?.full_name || 'Bác sĩ') : null,
+        deposit_paid: getDepositPaid(invoices.find((i) => i.appointment_id === a.id)),
+        consult_credit: credits.filter((c) => c.credit_appointment_id === a.id).reduce((s, c) => s + Number(c.deposit_amount), 0),
+      };
+    });
+    res.status(200).json({ data });
+  } catch (error) { walkInFail(res, error); }
+};
+
+// Bác sĩ hoàn tất khám lượt tại quầy có transfer_from_id: hủy lịch cũ, chuyển cọc (và cọc tư vấn đang gắn) sang lượt này.
+// Gọi trong transaction của Hoàn tất khám; khóa lịch cũ + hóa đơn cũ theo đúng thứ tự như khi hủy lịch.
+// Lịch cũ không còn hợp lệ (đã hủy / đổi / khám...) => không chuyển, khách trả đủ phí khám.
+const transferDeposit = async (walkIn, user, transaction) => {
+  const from = await Appointment.findByPk(walkIn.transfer_from_id, { transaction, lock: transaction.LOCK.UPDATE });
+  const valid = from && from.source !== WALK_IN && from.customer_id === walkIn.customer_id && from.patient_profile_id === walkIn.patient_profile_id
+    && TRANSFERABLE_STATUSES.includes(from.status) && String(from.appointment_date) > String(walkIn.appointment_date)
+    && String(from.appointment_date) > dayjs().format('YYYY-MM-DD');
+  if (!valid) return { done: false, reason: from ? `Lịch ${String(from.appointment_time).slice(0, 5)} ${dayjs(from.appointment_date).format('DD/MM/YYYY')} không còn chuyển được (trạng thái ${from.status})` : 'Không tìm thấy lịch hẹn cũ' };
+  const invoice = await Invoice.findOne({ where: { appointment_id: from.id }, transaction, lock: transaction.LOCK.UPDATE });
+  const deposit = getDepositPaid(invoice);
+  await AppointmentCancellation.create({
+    appointment_id: from.id, cancelled_by: user.id, cancelled_by_role: user.role, initiator: 'CUSTOMER',
+    reason: `Khách đến khám sớm tại quầy ngày ${dayjs(walkIn.appointment_date).format('DD/MM/YYYY')}, cọc chuyển sang lần khám đó (mã ${shortCode(walkIn.id)})`,
+    previous_status: from.status, deposit_paid: deposit, deposit_outcome: 'TRANSFERRED',
+  }, { transaction });
+  const before = aptMail(from);
+  from.status = 'CANCELLED';
+  await from.save({ transaction });
+  await Consultation.update({ credit_appointment_id: walkIn.id }, { where: { credit_appointment_id: from.id }, transaction });
+  walkIn.transferred_deposit = deposit;
+  return { done: true, deposit, from: before };
+};
+
 // [CSKH] GET /appointments/walk-in/doctor-board — tình trạng bác sĩ để chọn phòng mời khách
 const getDoctorBoard = async (req, res) => {
   try {
@@ -1302,6 +1418,7 @@ const createWalkIn = async (req, res) => {
   try {
     const { customer_id, patient_profile_id } = req.body;
     const reason = String(req.body.reason || '').trim().slice(0, 500);
+    const transferFromId = req.body.transfer_from_id || null; // khám thay cho lịch hẹn ngày sau (không bắt buộc)
     if (!customer_id || !patient_profile_id) throw new WalkInError('Chọn hồ sơ người khám');
     let profile;
     try { profile = await findPatientProfile(req, customer_id, patient_profile_id); }
@@ -1323,13 +1440,24 @@ const createWalkIn = async (req, res) => {
 
     const returning = await isOldPatient(customer_id, profile);
     const examFee = returning ? 0 : EXAM_FEE;
-    const { appointment, consultCredit } = await sequelize.transaction(async (t) => {
+    const { appointment, consultCredit, transfer } = await sequelize.transaction(async (t) => {
       // Khóa theo hồ sơ người khám rồi kiểm tra lại: 2 CSKH cùng thêm 1 khách thì người sau thấy "Khách đã có trong danh sách chờ"
       await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', { replacements: { key: `walkin:${patient_profile_id}:${today}` }, transaction: t });
       await assertNotOpen(t);
+      // Lịch hẹn ngày sau muốn khám thay: khóa dòng lịch đó (cùng lúc khách tự hủy trên web thì 1 trong 2 phải chờ bên kia xong)
+      let from = null;
+      if (transferFromId) {
+        from = await Appointment.findOne({ where: { id: transferFromId, ...transferableWhere({ customer_id, patient_profile_id, today }) }, transaction: t, lock: t.LOCK.UPDATE });
+        if (!from) throw new WalkInError('Lịch hẹn muốn khám thay không hợp lệ: phải là lịch ngày sau của đúng hồ sơ này, đang chờ khám / đã xác nhận / cần dời lịch');
+        if (await reservingWalkIn(from.id, t)) throw new WalkInError('Lịch hẹn này đang được dùng cho một lượt khám tại quầy khác', 409);
+      }
+      // Bác sĩ có sẵn thông tin: lý do khám và ảnh da khách đã tải khi đặt lịch cũ (lịch cũ không bị sửa)
+      const fromNote = from ? String(from.pre_notes || '').replace('[ONLINE]', '').trim() : '';
       const appointment = await Appointment.create({
         customer_id, patient_profile_id, consultant_id: req.user.id, type: 'NEW_EXAM', appointment_date: today,
-        appointment_time: dayjs().format('HH:mm:ss'), symptoms: reason, status: 'CHECK_IN', source: WALK_IN, arrived_at: new Date(),
+        appointment_time: dayjs().format('HH:mm:ss'), symptoms: reason || from?.symptoms || fromNote, status: 'CHECK_IN', source: WALK_IN, arrived_at: new Date(),
+        transfer_from_id: from?.id || null,
+        ...(from && (from.pre_exam_images || []).length ? { pre_exam_images: from.pre_exam_images, pre_exam_image_meta: from.pre_exam_image_meta || {} } : {}),
       }, { transaction: t });
       let credit = 0;
       if (!returning) {
@@ -1340,11 +1468,17 @@ const createWalkIn = async (req, res) => {
         }
       }
       await Invoice.create({ customer_id, appointment_id: appointment.id, total_amount: examFee, payment_status: 'PENDING' }, { transaction: t });
-      return { appointment, consultCredit: credit };
+      let transfer = null;
+      if (from) {
+        const fromInvoice = await Invoice.findOne({ where: { appointment_id: from.id }, transaction: t, raw: true });
+        transfer = { id: from.id, appointment_date: from.appointment_date, appointment_time: String(from.appointment_time).slice(0, 5), deposit_paid: getDepositPaid(fromInvoice) };
+      }
+      return { appointment, consultCredit: credit, transfer };
     });
     res.status(201).json({
       message: 'Đã đưa khách vào danh sách chờ', data: appointment, exam_fee: examFee, consult_credit: consultCredit,
       is_returning_customer: returning, has_free_doctor: board.some((d) => d.state === 'FREE'),
+      transfer, // lịch cũ + cọc dự kiến trừ khi bác sĩ hoàn tất khám
     });
   } catch (error) { walkInFail(res, error); }
 };
@@ -1449,7 +1583,7 @@ const runCheckout = async ({ id, body, user, authorization, paid = null }) => {
 
     let bill;
     try {
-      bill = await calculateCheckoutBill({ invoice, selected_services, selected_packages, selected_medicines });
+      bill = await calculateCheckoutBill({ invoice, selected_services, selected_packages, selected_medicines, transferred: apt.transferred_deposit });
     } catch (err) {
       if (err instanceof CheckoutError) return fail(400, { message: err.message });
       throw err;
@@ -1568,6 +1702,7 @@ const runCheckout = async ({ id, body, user, authorization, paid = null }) => {
               // In phiếu thanh toán: ai chốt bill, mã khuyến mãi, tiền cọc đã trừ, số thu thêm
               cashier_id: user.id, voucher_code: discountAmount > 0 ? String(voucher_code).trim().toUpperCase() : null,
               deposit_paid: bill.deposit_paid, amount_due_now: amountDueNow, payment_method,
+              ...(bill.transferred_deposit > 0 ? { transferred_deposit: bill.transferred_deposit, transfer_from_id: apt.transfer_from_id } : {}),
             };
             // Chuyển khoản: ghi cách xác nhận tiền về để quản lý đối soát; bill chờ (nếu có) đã xong
             invoice.payment_check = paid && amountDueNow > 0 ? { ...paid, code: checkoutCode(apt.id), at: new Date() } : null;
@@ -1762,6 +1897,7 @@ module.exports = {
   returnToQueue,
   getDoctorBoard,
   createWalkIn,
+  getTransferable,
   inviteWalkIn,
   markNoShow,
   getRescheduleSlots,

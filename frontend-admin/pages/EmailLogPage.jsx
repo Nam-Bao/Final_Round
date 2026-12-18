@@ -14,7 +14,7 @@ const STATUS = {
 };
 export const TEMPLATE_LABEL = {
   OTP_RESET: 'Mã đặt lại mật khẩu', PASSWORD_CHANGED: 'Đã đổi mật khẩu',
-  APPOINTMENT_BOOKED: 'Xác nhận lịch khám', APPOINTMENT_RESCHEDULED: 'Đã đổi lịch khám', DEPOSIT_REFUNDED: 'Đã hoàn cọc', POINTS_CREDITED: 'Cộng Điểm GlowSkin',
+  APPOINTMENT_BOOKED: 'Xác nhận lịch khám', APPOINTMENT_RESCHEDULED: 'Đã đổi lịch khám', APPOINTMENT_TRANSFERRED: 'Khám tại quầy thay lịch hẹn', DEPOSIT_REFUNDED: 'Đã hoàn cọc', POINTS_CREDITED: 'Cộng Điểm GlowSkin',
   CONSULT_BOOKED: 'Xác nhận lịch tư vấn', CONSULT_RESULT: 'Có kết quả tư vấn', CONSULT_EXPERT_ABSENT: 'Chuyên gia vắng',
   ORDER_PLACED: 'Đặt hàng thành công', ORDER_SHIPPING: 'Đơn đang giao', ORDER_CANCELLED: 'Đơn bị hủy', ORDER_REFUNDED: 'Đã hoàn tiền đơn', RETURN_UPDATE: 'Hoàn / trả hàng',
   PO_SENT: 'Đơn đặt hàng gửi NCC', PO_CANCELLED: 'Hủy đơn đặt hàng (NCC)', PO_RECEIVED: 'Xác nhận nhận hàng (NCC)', PO_ISSUE: 'Chênh lệch nhận hàng (NCC)',
