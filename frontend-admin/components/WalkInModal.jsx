@@ -147,7 +147,7 @@ export default function WalkInModal({ open, onClose, onDone }) {
                   </Text>
                 </Radio>
               ))}
-              <Radio value="KEEP" className="!flex">Giữ lịch hẹn, hôm nay khám như lượt mới (thu đủ phí khám)</Radio>
+              <Radio value="KEEP" className="!flex">Giữ lịch hẹn, hôm nay khám như lượt mới (không trừ cọc của lịch hẹn)</Radio>
             </Radio.Group>
           )} />
       )}
