@@ -59,6 +59,7 @@ app.listen(PORT, async() => {
         await sequelize.query(`DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_AppointmentCancellations_deposit_outcome') THEN
             ALTER TYPE "enum_AppointmentCancellations_deposit_outcome" ADD VALUE IF NOT EXISTS 'POINTS';
+            ALTER TYPE "enum_AppointmentCancellations_deposit_outcome" ADD VALUE IF NOT EXISTS 'TRANSFERRED';
           END IF;
           IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_Consultations_deposit_outcome') THEN
             ALTER TYPE "enum_Consultations_deposit_outcome" ADD VALUE IF NOT EXISTS 'POINTS';

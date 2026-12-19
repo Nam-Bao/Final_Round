@@ -1,6 +1,7 @@
 // 1. ĐÃ SỬA: Import thêm 'sequelize' vào đây!
 const crypto = require('crypto');
 const { User, Profile, DoctorProfile, PatientProfile, WalkInClaim, sequelize } = require('../models');
+const { normEmail, findUserByEmail } = require('../utils/normEmail');
 
 // Thông tin chuyên môn rút gọn hiển thị trên thẻ bác sĩ
 const DOCTOR_CARD_FIELDS = ['title', 'specialty', 'workplace', 'experience_years'];
@@ -30,14 +31,15 @@ const getAllUsers = async (req, res) => {
 
 const createUser = async (req, res) => {
   try {
-    const { email, password, role, full_name, phone } = req.body;
+    const { password, role, full_name, phone } = req.body;
+    const email = normEmail(req.body?.email);
     if (!email || !password || !full_name || !role) {
       return res.status(400).json({ message: 'Vui lòng nhập đủ email, mật khẩu, họ tên và vai trò' });
     }
     if (String(password).length < 6) {
       return res.status(400).json({ message: 'Mật khẩu tối thiểu 6 ký tự' });
     }
-    if (await User.findOne({ where: { email } })) {
+    if (await findUserByEmail(email)) {
       return res.status(409).json({ message: 'Email này đã được sử dụng' });
     }
 
@@ -66,10 +68,12 @@ const createUser = async (req, res) => {
 
 const createQuickCustomer = async (req, res) => {
   try {
-    const { email, full_name, phone, dob, gender } = req.body;
+    const { full_name, phone, dob, gender } = req.body;
+    const email = normEmail(req.body?.email);
     if (!email || !full_name || !phone) {
        return res.status(400).json({ message: 'Vui lòng cung cấp đủ Email, Họ tên và SĐT' });
     }
+    if (await findUserByEmail(email)) return res.status(409).json({ message: 'Email này đã được sử dụng' });
 
     // Set mật khẩu mặc định là 12345
     const salt = await bcrypt.genSalt(10);
@@ -124,7 +128,7 @@ const lookupCustomerByPhone = async (req, res) => {
     } else if (key.kind === 'code') {
       ids = (await PatientProfile.findAll({ where: { record_code: key.value }, attributes: ['user_id'], raw: true })).map((p) => p.user_id);
     } else if (key.kind === 'email') {
-      ids = (await User.findAll({ where: { email: key.value }, attributes: ['id'], raw: true })).map((u) => u.id);
+      ids = (await User.findAll({ where: sequelize.where(sequelize.fn('lower', sequelize.col('email')), key.value), attributes: ['id'], raw: true })).map((u) => u.id);
     } else {
       const like = { [Op.iLike]: `%${key.value.replace(/[%_\\]/g, '\\$&')}%` };
       const [owners, patients] = await Promise.all([

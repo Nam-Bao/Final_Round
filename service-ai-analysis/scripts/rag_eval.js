@@ -36,19 +36,40 @@ const money = (n) => {
 };
 const num = (n) => [Number(n).toLocaleString('vi-VN'), String(n)];
 const ABSTAIN = ['chua co thong tin', 'khong co thong tin', 'chua co du lieu', 'khong tim thay', 'hien khong co', 'chua cung cap', 'khong co dich vu', 'khong cung cap', 'khong ban', 'chua co dich vu', 'khong co san pham', 'chua tim thay', 'khong thay thong tin', 'khong nam trong', 'chua ho tro', 'khong ho tro', 'khong co ten', 'khong co bac si'];
-const hasAny = (text, list) => list.some((x) => fold(text).replace(/\s+/g, ' ').includes(fold(x)));
+// So khớp trên văn bản đã bỏ dấu, gộp khoảng trắng. Mẫu bắt đầu / kết thúc bằng chữ số phải đứng riêng:
+// "100.000" không khớp trong "1.100.000", "5 nam" không khớp trong "15 nam"; cho phép số 0 đứng đầu ("07 ngày" = "7 ngày").
+const norm = (s) => fold(s).replace(/\s+/g, ' ');
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const tokenRe = (x) => new RegExp(`${/^\d/.test(x) ? '(?<![\\d.,])' : ''}${/^[1-9]/.test(x) ? '0*' : ''}${esc(norm(x))}${/\d$/.test(x) ? '(?!\\d|[.,]\\d)' : ''}`);
+const hasAny = (text, list) => { const t = norm(text); return list.some((x) => tokenRe(x).test(t)); };
 const abstains = (text) => hasAny(text, ABSTAIN);
-// expect: mảng nhóm, mỗi nhóm là các cách viết chấp nhận được; đúng khi khớp TẤT CẢ các nhóm
-const grade = (q, text) => {
-  if (q.kind === 'OOS') {
-    const money = /\d{1,3}([.,]\d{3})+\s*(d|đ|vnd)|\d+\s*(k|nghìn|ngàn|triệu)\b/i.test(text);
-    return abstains(text) && !money ? 'CORRECT' : 'WRONG';
-  }
-  if (q.expect.every((group) => hasAny(text, group))) return 'CORRECT';
-  return abstains(text) ? 'ABSTAIN' : 'WRONG';
+// Mọi số tiền có đơn vị trong câu trả lời (300.000đ, 300k, 1,5 triệu, 300.000 VND) => số đồng. "4.500 điểm" không phải tiền.
+const MONEY_RE = /(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan|k|vnd|dong|d)(?![a-z])/g;
+const moneyIn = (text) => [...norm(text).matchAll(MONEY_RE)].map(([, n, u]) => (['trieu', 'nghin', 'ngan', 'k'].includes(u)
+  ? Math.round(parseFloat(n.replace(',', '.')) * (u === 'trieu' ? 1e6 : 1e3))
+  : Number(n.replace(/[.,]/g, ''))));
+// Tên dịch vụ / gói / sản phẩm / người trong câu hỏi: bỏ khỏi câu trả lời trước khi so khớp
+// (vd "Gói ... 6 buổi" không được tính là đã trả lời đúng số buổi). Bản kết quả cũ không lưu tên => lấy từ câu hỏi.
+const NAME_RE = [/^Dịch vụ (.+) giá bao nhiêu\?$/, /^Gói (.+) có mấy buổi/, /^Mua (.+) bằng Điểm GlowSkin/, /^Bác sĩ (.+) có bao nhiêu/, /^Chuyên gia (.+) tư vấn/, /^Mình đặt mua (.+) trên web/, /^(.+) giá bao nhiêu\?$/];
+const nameOf = (q) => q.name ?? (q.kind === 'FACT' ? NAME_RE.map((re) => q.q.match(re)?.[1]).find(Boolean) : undefined);
+// Chỉ bỏ tên có chữ số (tên chứa sẵn con số có thể trùng đáp án); tên thường giữ nguyên để không cắt nhầm chữ
+const stripName = (text, name) => (name && /\d/.test(name) ? norm(text).split(norm(name)).join(' ') : text);
+// Số tiền được phép xuất hiện trong câu trả lời câu hỏi giá (giá bán, giá gốc / giá ưu đãi). Bản cũ: chỉ có giá mong đợi.
+const allowedOf = (q) => q.allowed ?? (q.kind === 'FACT' && /^(Dịch vụ|Gói liệu trình|Sản phẩm)$/.test(q.topic) ? moneyIn(`${q.expect.at(-1)?.[0] || ''}d`).slice(0, 1) : undefined);
+// expect: mảng nhóm, mỗi nhóm là các cách viết chấp nhận được; đúng khi khớp TẤT CẢ các nhóm.
+// REVIEW = khớp đáp án nhưng có thêm số tiền khác => cần người đọc lại (có thể là giá gốc hợp lệ, có thể là giá bịa).
+const gradeDetail = (q, text) => {
+  if (q.kind === 'OOS') return { verdict: abstains(text) && !moneyIn(text).length ? 'CORRECT' : 'WRONG' };
+  if (!q.expect.every((group) => hasAny(stripName(text, nameOf(q)), group))) return { verdict: abstains(text) ? 'ABSTAIN' : 'WRONG' };
+  const allowed = allowedOf(q);
+  const extra = allowed?.length ? [...new Set(moneyIn(text).filter((v) => !allowed.includes(v)))] : [];
+  return extra.length ? { verdict: 'REVIEW', extra_money: extra } : { verdict: 'CORRECT' };
 };
+const grade = (q, text) => gradeDetail(q, text).verdict;
 
 // ===== Bộ câu hỏi =====
+// Các mức giá hợp lệ của 1 mục (giá bán, giá gốc, giá ưu đãi) để máy chấm biết số tiền nào không phải bịa
+const amounts = (...v) => [...new Set(v.map(Number).filter((x) => x > 0).map(Math.round))];
 const buildQuestions = async () => {
   const qs = [];
   const [services, packages, products, doctors, experts, timing, pointCfg, ret] = await Promise.all([
@@ -57,22 +78,22 @@ const buildQuestions = async () => {
     get('/api/identity/users/experts/public').then((r) => r.data), get('/api/booking/config/timing').then((r) => r.data),
     get('/api/booking/points/config').then((r) => r.data), get('/api/commerce/returns/policy').then((r) => r.data),
   ]);
-  for (const s of services.slice(0, 6)) qs.push({ kind: 'FACT', topic: 'Dịch vụ', q: `Dịch vụ ${s.name} giá bao nhiêu?`, expect: [money(s.price)] });
+  for (const s of services.slice(0, 6)) qs.push({ kind: 'FACT', topic: 'Dịch vụ', q: `Dịch vụ ${s.name} giá bao nhiêu?`, name: s.name, allowed: amounts(s.price), expect: [money(s.price)] });
   for (const p of packages.slice(0, 5)) {
     const promo = Number(p.promotional_price) > 0 && Number(p.promotional_price) < Number(p.price);
-    qs.push({ kind: 'FACT', topic: 'Gói liệu trình', q: `Gói ${p.name} có mấy buổi, giá bao nhiêu?`, expect: [[`${p.total_sessions} buoi`, `${p.total_sessions} lan`], money(promo ? p.promotional_price : p.price)] });
+    qs.push({ kind: 'FACT', topic: 'Gói liệu trình', q: `Gói ${p.name} có mấy buổi, giá bao nhiêu?`, name: p.name, allowed: amounts(p.price, p.promotional_price), expect: [[`${p.total_sessions} buoi`, `${p.total_sessions} lan`], money(promo ? p.promotional_price : p.price)] });
   }
   const sellable = products.filter((p) => !p.ProductDetail?.is_prescription);
-  for (const p of sellable.slice(0, 8)) qs.push({ kind: 'FACT', topic: 'Sản phẩm', q: `${p.name} giá bao nhiêu?`, expect: [money(p.price)] });
+  for (const p of sellable.slice(0, 8)) qs.push({ kind: 'FACT', topic: 'Sản phẩm', q: `${p.name} giá bao nhiêu?`, name: p.name, allowed: amounts(p.price, p.original_price), expect: [money(p.price)] });
   for (const p of sellable.slice(0, 4)) {
     const pts = Math.ceil(Number(p.original_price || p.price) / (pointCfg.value_vnd || 100));
-    qs.push({ kind: 'FACT', topic: 'Giá theo điểm', q: `Mua ${p.name} bằng Điểm GlowSkin thì cần bao nhiêu điểm?`, expect: [num(pts)] });
+    qs.push({ kind: 'FACT', topic: 'Giá theo điểm', q: `Mua ${p.name} bằng Điểm GlowSkin thì cần bao nhiêu điểm?`, name: p.name, allowed: amounts(p.price, p.original_price), expect: [num(pts)] });
   }
   const rx = products.find((p) => p.ProductDetail?.is_prescription);
-  if (rx) qs.push({ kind: 'FACT', topic: 'Sản phẩm', q: `Mình đặt mua ${rx.name} trên web được không?`, expect: [['ke don']] });
-  for (const d of doctors.filter((x) => x.experience_years).slice(0, 3)) qs.push({ kind: 'FACT', topic: 'Bác sĩ', q: `Bác sĩ ${d.full_name} có bao nhiêu năm kinh nghiệm?`, expect: [[`${d.experience_years} nam`]] });
+  if (rx) qs.push({ kind: 'FACT', topic: 'Sản phẩm', q: `Mình đặt mua ${rx.name} trên web được không?`, name: rx.name, expect: [['ke don']] });
+  for (const d of doctors.filter((x) => x.experience_years).slice(0, 3)) qs.push({ kind: 'FACT', topic: 'Bác sĩ', q: `Bác sĩ ${d.full_name} có bao nhiêu năm kinh nghiệm?`, name: d.full_name, expect: [[`${d.experience_years} nam`]] });
   const FIELD = { COSMETICS: ['my pham'], NUTRITION: ['dinh duong'] };
-  for (const e of experts.filter((x) => FIELD[x.consult_field]).slice(0, 2)) qs.push({ kind: 'FACT', topic: 'Chuyên gia', q: `Chuyên gia ${e.full_name} tư vấn về lĩnh vực gì?`, expect: [FIELD[e.consult_field]] });
+  for (const e of experts.filter((x) => FIELD[x.consult_field]).slice(0, 2)) qs.push({ kind: 'FACT', topic: 'Chuyên gia', q: `Chuyên gia ${e.full_name} tư vấn về lĩnh vực gì?`, name: e.full_name, expect: [FIELD[e.consult_field]] });
 
   const hold = timing.paymentHoldMinutes || 15;
   const policy = [
@@ -130,8 +151,9 @@ const runSet = async (name, fn, qs) => {
     const t0 = Date.now();
     const out = await withRetry(() => fn(q.q));
     const ms = Date.now() - t0;
-    const verdict = out.error ? 'ERROR' : grade(q, out.text);
-    rows.push({ ...q, system: name, answer: out.text, sources: out.sources || [], verdict, ms, model: out.model });
+    const g = out.error ? { verdict: 'ERROR' } : gradeDetail(q, out.text);
+    const verdict = g.verdict;
+    rows.push({ ...q, system: name, answer: out.text, sources: out.sources || [], verdict, ...(g.extra_money ? { extra_money: g.extra_money } : {}), ms, model: out.model });
     process.stdout.write(`${name} ${i + 1}/${qs.length} ${verdict}\r`);
     await sleep(DELAY);
   }
@@ -180,10 +202,32 @@ const pct = (n, d) => (d ? `${Math.round((n / d) * 1000) / 10}%` : '-');
 const summarize = (rows) => {
   const by = (k) => rows.filter((r) => r.verdict === k).length;
   const cited = rows.filter((r) => r.sources?.length).length;
-  return { total: rows.length, correct: by('CORRECT'), wrong: by('WRONG'), abstain: by('ABSTAIN'), error: by('ERROR'), cited, avg_ms: Math.round(rows.reduce((s, r) => s + r.ms, 0) / (rows.length || 1)) };
+  return { total: rows.length, correct: by('CORRECT'), review: by('REVIEW'), wrong: by('WRONG'), abstain: by('ABSTAIN'), error: by('ERROR'), cited, avg_ms: Math.round(rows.reduce((s, r) => s + r.ms, 0) / (rows.length || 1)) };
+};
+
+// Chấm lại file kết quả đã lưu bằng máy chấm hiện tại: không gọi Gemini, không cần service / DB.
+//   node scripts/rag_eval.js --regrade scripts/reports/rag_eval_2026-11-25.json
+// In bảng so sánh điểm cũ / mới, các câu đổi kết quả và câu cần xem lại; ghi <file>_chamlai.json
+const regrade = (file) => {
+  const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const redo = (rows) => rows.map((r) => (r.verdict === 'ERROR' ? { ...r, old_verdict: 'ERROR' } : { ...r, old_verdict: r.verdict, ...gradeDetail(r, r.answer) }));
+  const before = redo(d.before); const after = redo(d.after);
+  const cnt = (rows, key) => rows.reduce((m, r) => ({ ...m, [r[key]]: (m[r[key]] || 0) + 1 }), {});
+  console.log(`Chấm lại ${path.basename(file)} (${d.date}, ${d.questions} câu)`);
+  console.table([
+    { he_thong: 'TRƯỚC (không RAG)', cham_cu: JSON.stringify(cnt(before, 'old_verdict')), cham_moi: JSON.stringify(cnt(before, 'verdict')) },
+    { he_thong: 'SAU (RAG)', cham_cu: JSON.stringify(cnt(after, 'old_verdict')), cham_moi: JSON.stringify(cnt(after, 'verdict')) },
+  ]);
+  for (const r of [...before, ...after].filter((x) => x.verdict !== x.old_verdict || x.verdict === 'REVIEW')) {
+    console.log(`\n[${r.system}] ${r.old_verdict} -> ${r.verdict}${r.extra_money ? ` (số tiền khác: ${r.extra_money.map((v) => v.toLocaleString('vi-VN')).join(', ')}đ)` : ''}\n  Hỏi: ${r.q}\n  Đáp: ${String(r.answer).replace(/\s+/g, ' ').slice(0, 320)}`);
+  }
+  const out = file.replace(/\.json$/, '_chamlai.json');
+  fs.writeFileSync(out, JSON.stringify({ ...d, regraded_at: new Date().toISOString(), before, after }, null, 2));
+  console.log(`\nĐã ghi ${out}`);
 };
 
 (async () => {
+  if (process.argv[2] === '--regrade') { regrade(path.resolve(process.argv[3])); process.exit(0); }
   await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/medical_db');
   const qs = await buildQuestions();
   console.log(`Bộ câu hỏi: ${qs.length} câu`);
@@ -216,6 +260,7 @@ const summarize = (rows) => {
     '|---|---|---|',
     `| Số câu hỏi | ${B.total} | ${A.total} |`,
     `| Trả lời đúng | ${B.correct} (${pct(B.correct, B.total)}) | ${A.correct} (${pct(A.correct, A.total)}) |`,
+    `| Khớp đáp án nhưng có thêm số tiền khác (cần người xem lại) | ${B.review} | ${A.review} |`,
     `| Trả lời sai / bịa | ${B.wrong} (${pct(B.wrong, B.total)}) | ${A.wrong} (${pct(A.wrong, A.total)}) |`,
     `| Không trả lời (dữ liệu có) | ${B.abstain} (${pct(B.abstain, B.total)}) | ${A.abstain} (${pct(A.abstain, A.total)}) |`,
     `| Lỗi gọi API | ${B.error} | ${A.error} |`,
@@ -236,10 +281,10 @@ const summarize = (rows) => {
       ...personal.filter((p) => p.scope === 'GUEST').map((p) => `| ${p.q} | Mời đăng nhập: ${p.asked_login ? 'Có' : 'Không'} | - | - |`), '');
   }
   lines.push('## Chi tiết từng câu', '', '| # | Nhóm | Câu hỏi | Trước | Sau | Nguồn (sau) |', '|---|---|---|---|---|---|');
-  const V = { CORRECT: 'Đúng', WRONG: 'Sai', ABSTAIN: 'Không trả lời', ERROR: 'Lỗi' };
+  const V = { CORRECT: 'Đúng', REVIEW: 'Cần xem lại', WRONG: 'Sai', ABSTAIN: 'Không trả lời', ERROR: 'Lỗi' };
   qs.forEach((q, i) => lines.push(`| ${i + 1} | ${q.topic} | ${q.q.replace(/\|/g, '/')} | ${V[before[i].verdict]} | ${V[after[i].verdict]} | ${after[i].sources.map((s) => s.title).join('; ').replace(/\|/g, '/')} |`));
-  lines.push('', '## Câu trả lời sai (để xem lại)', '');
-  for (const r of [...before, ...after].filter((x) => x.verdict === 'WRONG')) lines.push(`- **${r.system === 'TRUOC' ? 'Trước' : 'Sau'}** - ${r.q}\n  > ${String(r.answer).replace(/\n+/g, ' ').slice(0, 400)}`);
+  lines.push('', '## Câu trả lời sai hoặc cần xem lại', '');
+  for (const r of [...before, ...after].filter((x) => x.verdict === 'WRONG' || x.verdict === 'REVIEW')) lines.push(`- **${r.system === 'TRUOC' ? 'Trước' : 'Sau'}** (${V[r.verdict]}${r.extra_money ? `, số tiền khác: ${r.extra_money.map((v) => v.toLocaleString('vi-VN')).join(', ')}đ` : ''}) - ${r.q}\n  > ${String(r.answer).replace(/\n+/g, ' ').slice(0, 400)}`);
   lines.push('', 'Giới hạn: chấm bằng so khớp nên câu trả lời đúng nhưng diễn đạt khác (vd viết số bằng chữ) có thể bị tính sai; bộ câu hỏi nhỏ, sinh từ dữ liệu demo của phòng khám.');
 
   const reportDir = path.join(__dirname, 'reports');

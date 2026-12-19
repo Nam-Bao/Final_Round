@@ -1,3 +1,5 @@
+const http = require('http');
+const https = require('https');
 const express = require('express');
 const cors = require('cors');
 const { createProxyMiddleware } = require('http-proxy-middleware');
@@ -7,6 +9,11 @@ try { process.loadEnvFile(); } catch { /* không có .env => dùng biến môi t
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
+// Kết nối từ gateway tới service phía sau: mỗi request 1 kết nối mới, không giữ lại để dùng lại (keep-alive).
+// Node 19+ mặc định giữ kết nối rảnh, còn service đóng kết nối rảnh sau 5 giây: đúng lúc service đang đóng mà
+// gateway lại gửi request vào kết nối đó => ECONNRESET => khách nhận 504 (gặp khi nhiều người đặt lịch cùng lúc).
+const noKeepAlive = { http: new http.Agent({ keepAlive: false }), https: new https.Agent({ keepAlive: false }) };
+const agentFor = (target) => (target.startsWith('https:') ? noKeepAlive.https : noKeepAlive.http);
 // Địa chỉ các service phía sau; mặc định chạy chung một máy
 const TARGETS = {
     identity: process.env.IDENTITY_URL || 'http://localhost:4001',
@@ -90,6 +97,7 @@ const handleProxyReq = (proxyReq, req, res) => {
 const socketProxy = createProxyMiddleware({
     target: TARGETS.identity,
     changeOrigin: true,
+    agent: agentFor(TARGETS.identity),
     ws: true,
     xfwd: true,
     pathFilter: '/socket.io',
@@ -100,6 +108,7 @@ app.use(socketProxy);
 app.use('/api/identity', createProxyMiddleware({
     target: TARGETS.identity,
     changeOrigin: true,
+    agent: agentFor(TARGETS.identity),
     xfwd: true, // gửi X-Forwarded-For => service biết IP thật của khách (dùng cho giới hạn lượt gọi)
     pathRewrite: { '^/api/identity': '' },
     onProxyReq: handleProxyReq
@@ -109,6 +118,7 @@ app.use('/api/identity', createProxyMiddleware({
 app.use('/api/booking', createProxyMiddleware({
     target: TARGETS.booking,
     changeOrigin: true,
+    agent: agentFor(TARGETS.booking),
     xfwd: true, // gửi X-Forwarded-For => service biết IP thật của khách (dùng cho giới hạn lượt gọi)
     pathRewrite: { '^/api/booking': '' },
     onProxyReq: handleProxyReq
@@ -118,6 +128,7 @@ app.use('/api/booking', createProxyMiddleware({
 app.use('/api/commerce', createProxyMiddleware({
     target: TARGETS.commerce,
     changeOrigin: true,
+    agent: agentFor(TARGETS.commerce),
     xfwd: true, // gửi X-Forwarded-For => service biết IP thật của khách (dùng cho giới hạn lượt gọi)
     pathRewrite: { '^/api/commerce': '' },
     onProxyReq: handleProxyReq
@@ -127,6 +138,7 @@ app.use('/api/commerce', createProxyMiddleware({
 app.use('/api/ai', createProxyMiddleware({
     target: TARGETS.ai,
     changeOrigin: true,
+    agent: agentFor(TARGETS.ai),
     xfwd: true, // gửi X-Forwarded-For => service biết IP thật của khách (dùng cho giới hạn lượt gọi)
     pathRewrite: { '^/api/ai': '' },
     onProxyReq: handleProxyReq
@@ -136,6 +148,7 @@ app.use('/api/ai', createProxyMiddleware({
 app.use('/api/media', createProxyMiddleware({
     target: TARGETS.media,
     changeOrigin: true,
+    agent: agentFor(TARGETS.media),
     xfwd: true, // gửi X-Forwarded-For => service biết IP thật của khách (dùng cho giới hạn lượt gọi)
     pathRewrite: { '^/api/media': '' },
     onProxyReq: handleProxyReq

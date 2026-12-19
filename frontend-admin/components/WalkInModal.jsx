@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Input, Button, Radio, Form, DatePicker, Select, Alert, Result, Typography, message } from 'antd';
 import axios from 'axios';
 import { API_BASE } from '../config';
@@ -7,6 +7,7 @@ const { Text } = Typography;
 const API = `${API_BASE}/api`;
 const headers = () => ({ Authorization: `Bearer ${sessionStorage.getItem('admin_token')}` });
 const money = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+const fmtDate = (d) => String(d || '').split('-').reverse().join('/');
 
 // Tiếp nhận khách đến thẳng phòng khám: tìm theo mã hồ sơ / SĐT / email / tên, chưa có thì tạo hồ sơ nhanh, rồi đưa vào danh sách chờ
 export default function WalkInModal({ open, onClose, onDone }) {
@@ -18,8 +19,22 @@ export default function WalkInModal({ open, onClose, onDone }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  // Lịch hẹn ngày sau của hồ sơ đang chọn: khách muốn khám hôm nay thay cho lịch đó (cọc trừ vào lần khám này khi bác sĩ hoàn tất khám)
+  const [future, setFuture] = useState(null);     // null: chưa tải / không áp dụng
+  const [transferId, setTransferId] = useState(null); // id lịch muốn khám thay | 'KEEP' | null (chưa chọn)
 
-  const reset = () => { setPhone(''); setKind(null); setAccounts(null); setPicked(null); setReason(''); setDone(null); form.resetFields(); };
+  useEffect(() => {
+    setFuture(null); setTransferId(null);
+    if (!picked) return undefined;
+    const [customer_id, patient_profile_id] = picked.split('|');
+    let alive = true;
+    axios.get(`${API}/booking/appointments/walk-in/transferable`, { headers: headers(), params: { customer_id, patient_profile_id } })
+      .then((res) => { if (alive) setFuture(res.data.data || []); })
+      .catch(() => { if (alive) setFuture([]); });
+    return () => { alive = false; };
+  }, [picked]);
+
+  const reset = () => { setPhone(''); setKind(null); setAccounts(null); setPicked(null); setReason(''); setDone(null); setFuture(null); setTransferId(null); form.resetFields(); };
   const close = () => { reset(); onClose(); };
 
   const search = async () => {
@@ -50,6 +65,7 @@ export default function WalkInModal({ open, onClose, onDone }) {
     try {
       if (accounts.length) {
         if (!picked) { message.warning('Chọn hồ sơ người khám'); return; }
+        if (future?.length && !transferId) { message.warning('Khách đang có lịch hẹn ngày sau: chọn khám thay cho lịch đó hoặc giữ lịch'); return; }
         [customer_id, patient_profile_id] = picked.split('|');
         const acc = accounts.find((a) => a.id === customer_id);
         claim_code = acc?.claim_code || null;
@@ -64,7 +80,8 @@ export default function WalkInModal({ open, onClose, onDone }) {
         claim_code = res.data.data.claim_code;
         record_code = res.data.data.record_code || null;
       }
-      const res = await axios.post(`${API}/booking/appointments/walk-in`, { customer_id, patient_profile_id, reason }, { headers: headers() });
+      const transfer_from_id = accounts.length && transferId && transferId !== 'KEEP' ? transferId : undefined;
+      const res = await axios.post(`${API}/booking/appointments/walk-in`, { customer_id, patient_profile_id, reason, transfer_from_id }, { headers: headers() });
       setDone({ ...res.data, claim_code, record_code });
       onDone();
     } catch (err) {
@@ -77,6 +94,10 @@ export default function WalkInModal({ open, onClose, onDone }) {
     return (
       <Modal open={open} onCancel={close} footer={<Button type="primary" onClick={close}>Xong</Button>} title="Đã tiếp nhận khách">
         <Result status="success" title="Khách đã vào danh sách chờ" subTitle={done.is_returning_customer ? 'Khách cũ, được miễn phí khám' : `Phí khám ${money(done.exam_fee)}, thu sau khi khám xong`} className="!py-2" />
+        {done.transfer && (
+          <Alert className="mb-2" type="info" showIcon message={`Khám thay cho lịch ${done.transfer.appointment_time} ${fmtDate(done.transfer.appointment_date)}`}
+            description={`Khi bác sĩ hoàn tất khám: lịch ${done.transfer.appointment_time} ${fmtDate(done.transfer.appointment_date)} tự hủy${done.transfer.deposit_paid > 0 ? `, trừ ${money(done.transfer.deposit_paid)} cọc vào hóa đơn hôm nay` : ''}. Khách bỏ về trước khi khám xong thì lịch hẹn giữ nguyên. Trong lúc chờ khám, lịch hẹn này không hủy / đổi được.`} />
+        )}
         {done.consult_credit > 0 && <Alert className="mb-2" type="success" showIcon message={`Được trừ ${money(done.consult_credit)} cọc tư vấn còn hạn`} />}
         {!done.has_free_doctor && <Alert className="mb-2" type="warning" showIcon message="Hiện chưa có bác sĩ rảnh. Mời khách ngồi chờ, CSKH sẽ mời vào phòng khi bác sĩ khám xong." />}
         {done.record_code && (
@@ -111,6 +132,24 @@ export default function WalkInModal({ open, onClose, onDone }) {
             </div>
           ))}
         </Radio.Group>
+      )}
+
+      {future?.length > 0 && (
+        <Alert className="mt-3" type="warning" showIcon message="Khách đang có lịch hẹn ngày sau. Khám hôm nay thay cho lịch đó?"
+          description={(
+            <Radio.Group className="w-full mt-1" value={transferId} onChange={(e) => setTransferId(e.target.value)}>
+              {future.map((a) => (
+                <Radio key={a.id} value={a.id} className="!flex mb-1">
+                  Khám thay cho lịch <b>{a.appointment_time} {fmtDate(a.appointment_date)}</b>
+                  <Text type="secondary">
+                    {a.doctor_name ? ` · ${a.doctor_name}` : ''}{a.online ? ' · online' : ''}{a.status === 'NEEDS_RESCHEDULE' ? ' · đang cần dời lịch' : ''}
+                    {` · ${a.deposit_paid > 0 ? `đã cọc ${money(a.deposit_paid)}` : 'chưa có cọc'}`}{a.consult_credit > 0 ? ` + cọc tư vấn ${money(a.consult_credit)}` : ''}
+                  </Text>
+                </Radio>
+              ))}
+              <Radio value="KEEP" className="!flex">Giữ lịch hẹn, hôm nay khám như lượt mới (thu đủ phí khám)</Radio>
+            </Radio.Group>
+          )} />
       )}
 
       {accounts?.length === 0 && (

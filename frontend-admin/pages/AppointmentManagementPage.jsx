@@ -18,8 +18,10 @@ export default function AppointmentManagementPage() {
   const [customers, setCustomers] = useState([]); 
   const [patientProfiles, setPatientProfiles] = useState([]); 
   
-  const [doctors, setDoctors] = useState([]); 
-  const [availableSlots, setAvailableSlots] = useState([]); 
+  const [doctors, setDoctors] = useState([]);
+  // Tất cả bác sĩ (kể cả không có ca ngày đang xem): để hiện TÊN bác sĩ hiện tại của lịch khi bác sĩ đó vắng / nghỉ ca ngày ấy
+  const [allDoctors, setAllDoctors] = useState([]);
+  const [availableSlots, setAvailableSlots] = useState([]);
   
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState(null);
@@ -66,6 +68,11 @@ export default function AppointmentManagementPage() {
   };
 
   useEffect(() => { fetchData(); }, []);
+  useEffect(() => {
+    const token = sessionStorage.getItem('admin_token');
+    axios.get(`${API_BASE}/api/identity/users/doctors`, { headers: { 'Authorization': `Bearer ${token}` } })
+      .then((r) => setAllDoctors(r.data?.data || [])).catch(() => {});
+  }, []);
   useLiveRefresh(['appointments'], fetchData);
   // Đang mở form đặt / sửa lịch: có người khác vừa đặt thì tải lại giờ trống; giờ đang chọn bị chiếm thì bỏ chọn và báo
   useLiveRefresh(['appointments'], async () => {
@@ -509,6 +516,12 @@ export default function AppointmentManagementPage() {
                    }}
                 >
                   {(doctors || []).map(d => <Select.Option key={d.id} value={d.id}>{d.Profile?.full_name || 'Bác sĩ'}</Select.Option>)}
+                  {/* Bác sĩ hiện tại của lịch không có ca làm ngày này (vắng, nghỉ đột xuất...) => vẫn hiện tên thay vì mã id, giống "Giờ cũ" */}
+                  {editingAppointment?.doctor_id && !(doctors || []).some(d => d.id === editingAppointment.doctor_id) && (
+                    <Select.Option key={editingAppointment.doctor_id} value={editingAppointment.doctor_id}>
+                      {(allDoctors.find(d => d.id === editingAppointment.doctor_id)?.Profile?.full_name || 'Bác sĩ không còn làm việc')} (không có ca ngày này)
+                    </Select.Option>
+                  )}
                 </Select>
               </Form.Item>
             </Col>

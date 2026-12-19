@@ -97,6 +97,30 @@ const T = {
       };
     },
   },
+  // Khách đến khám sớm tại quầy thay cho lịch đã hẹn: lịch cũ hủy, cọc trừ vào lần khám tại quầy (gửi lúc bác sĩ hoàn tất khám)
+  APPOINTMENT_TRANSFERRED: {
+    kind: 'transaction',
+    build: (ctx) => {
+      const d = ctx.data;
+      const deposit = Number(d.deposit || 0);
+      return {
+        subject: `Đã khám tại quầy thay cho lịch ${hm(d.time)} ${day(d.date)}`,
+        title: 'Lịch khám đã được thay',
+        lines: [
+          p(`Bạn${forPatient(ctx, d.patient_profile_id)} đã khám tại quầy ngày ${day(d.new_date)} thay cho lịch đã hẹn. Lịch cũ đã được hủy để nhường giờ cho khách khác.`),
+          table([
+            row('Lịch đã hủy', `<s style="color:#9ca3af">${hm(d.time)} - ${day(d.date)}</s>`),
+            row('Mã lịch đã hủy', code(d.appointment_id)),
+            row('Lần khám thay thế', `${day(d.new_date)} (mã ${code(d.new_appointment_id)})`),
+            row('Tiền cọc chuyển sang', deposit > 0 ? money(deposit) : 'Không có'),
+          ]),
+          ...(deposit > 0 ? [note(`Số tiền ${money(deposit)} đã được trừ vào hóa đơn lần khám ngày ${day(d.new_date)}, không hoàn lại riêng.`)] : []),
+          p(`Thông tin chưa đúng, vui lòng gọi hotline ${esc(ctx.clinic.hotline)}.`),
+        ],
+        cta: { label: 'Xem sổ lịch khám', path: '/appointments' },
+      };
+    },
+  },
   DEPOSIT_REFUNDED: {
     kind: 'transaction',
     build: (ctx) => {
