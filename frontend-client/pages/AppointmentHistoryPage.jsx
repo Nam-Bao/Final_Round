@@ -36,7 +36,7 @@ function CancellationNotice({ cancellation }) {
   if (cancellation.deposit_outcome === 'TRANSFERRED') {
     return (
       <div className="bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-xs text-sky-800 max-w-md">
-        {cancellation.reason || 'Bạn đã khám tại quầy thay cho lịch này.'}
+        Bạn đã đến khám sớm tại phòng khám ngày {dayjs(cancellation.createdAt).format('DD/MM/YYYY')} nên lịch này được hủy.
         {Number(cancellation.deposit_paid) > 0 && <> Tiền cọc <b>{amount}</b> đã được trừ vào hóa đơn lần khám đó.</>}
       </div>
     );
@@ -291,6 +291,9 @@ export default function AppointmentHistoryPage() {
                     <p className="font-bold text-blue-800 text-lg">{docName}</p>
                     <p className="text-sm font-medium text-slate-600">Hồ sơ người khám: <span className="text-slate-800">{profileName}</span></p>
                     {['CANCELLED', 'NO_SHOW'].includes(apt.status) && <CancellationNotice cancellation={apt.AppointmentCancellation} />}
+                    {apt.held_message && (
+                      <div className="bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-xs text-sky-800 max-w-md">{apt.held_message}</div>
+                    )}
                   </div>
                   
                   <div className="flex flex-col md:items-end gap-3">
@@ -321,10 +324,10 @@ export default function AppointmentHistoryPage() {
                         </button>
                       )}
 
-                      {canCustomerReschedule(apt) && (
+                      {!apt.held_message && canCustomerReschedule(apt) && (
                         <button onClick={() => setReschedulingApt(apt)} className="btn btn-sm btn-outline flex-1 md:flex-none">Đổi lịch</button>
                       )}
-                      {canCustomerCancel(apt, isOnline) && apt.status !== 'PENDING_PAYMENT' && (
+                      {!apt.held_message && canCustomerCancel(apt, isOnline) && apt.status !== 'PENDING_PAYMENT' && (
                         <button onClick={() => handleCancel(apt)} className="btn btn-sm btn-error btn-outline flex-1 md:flex-none">Hủy lịch</button>
                       )}
                       

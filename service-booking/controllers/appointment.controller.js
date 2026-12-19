@@ -343,10 +343,14 @@ const getMyHistory = async (req, res) => {
       ],
       order: [['createdAt', 'DESC']]
     });
+    // Lịch đang được giữ cho lượt khám tại quầy hôm nay => trang khách ẩn nút Hủy / Đổi và hiện lý do
+    const today = dayjs().format('YYYY-MM-DD');
+    const held = new Set(history.filter((a) => a.transfer_from_id && a.source === WALK_IN && a.appointment_date === today && OPEN_WALK_IN_STATUSES.includes(a.status)).map((a) => a.transfer_from_id));
     // Tiền cọc đã đóng của lịch chưa khám => trang khách cảnh báo trước khi tự hủy (hủy sẽ mất cọc)
     const data = history.map((apt) => {
       const { Invoice: invoice, ...rest } = apt.toJSON();
-      return { ...rest, deposit_paid: PRE_EXAM_STATUSES.includes(apt.status) ? getDepositPaid(invoice) : 0 };
+      const deposit = getDepositPaid(invoice);
+      return { ...rest, deposit_paid: PRE_EXAM_STATUSES.includes(apt.status) ? deposit : 0, held_message: held.has(apt.id) ? reservedCustomerMessage(deposit) : null };
     });
     res.status(200).json({ data });
   } catch (error) {
@@ -704,6 +708,19 @@ const getConsultantQueues = async (req, res) => {
 // Lịch đã vào khám hoặc đã đóng: không sửa / dời / đón lại được, tránh lịch đã hủy hoặc khách không đến bị mở lại sau khi đã xử lý tiền cọc
 const CLOSED_STATUSES = ['IN_PROGRESS', 'WAITING_FOR_SALE', 'COMPLETED', 'CANCELLED', 'NO_SHOW'];
 const CLOSED_MESSAGE = 'Lịch hẹn đang khám hoặc đã đóng, không thay đổi được nữa';
+const WALK_IN_TODAY_ONLY = 'Lượt khám tại quầy chỉ dùng trong hôm nay, không đổi ngày giờ được. Nếu khách không khám nữa, hãy ghi "Khách đã rời đi"; muốn khám ngày khác thì tạo lịch hẹn mới.';
+
+// Lượt khám tại quầy: giữ nguyên ngày giờ (dời sang ngày khác thì lịch hẹn đang giữ bị mở khóa, và lượt này không chiếm khung giờ nên dễ trùng).
+// Chỉ đổi được bác sĩ, khi khách đã ở hàng chờ bác sĩ; bác sĩ mới phải còn ca hôm nay.
+const assertWalkInChange = async (apt, { doctor_id, appointment_date, appointment_time }, transaction) => {
+  const moved = (appointment_date && appointment_date !== apt.appointment_date)
+    || (appointment_time && String(appointment_time).slice(0, 5) !== String(apt.appointment_time).slice(0, 5));
+  if (moved) throw new WalkInError(WALK_IN_TODAY_ONLY, 409);
+  if (doctor_id === undefined || (doctor_id || null) === (apt.doctor_id || null)) return;
+  if (apt.status !== 'WAITING' || !doctor_id) throw new WalkInError('Chọn bác sĩ cho khách ở mục Danh sách chờ (Mời khách vào phòng)', 409);
+  const shifts = await WorkShift.findAll({ where: { employee_id: doctor_id, date: apt.appointment_date, status: { [Op.in]: WORKING_SHIFT_STATUSES } }, raw: true, transaction });
+  if (!shifts.some((s) => EXAM_SHIFT_HOURS[s.shift_type] && dayjs(`${apt.appointment_date} ${EXAM_SHIFT_HOURS[s.shift_type][1]}`).isAfter(dayjs()))) throw new WalkInError('Bác sĩ này không còn ca hôm nay');
+};
 
 const rescheduleAppointment = async (req, res) => {
   try {
@@ -715,8 +732,9 @@ const rescheduleAppointment = async (req, res) => {
     const before = aptMail(apt);
     // Dời lịch chuyển lịch sang "đã xác nhận": lịch chưa trả cọc hoặc khách đang ở danh sách chờ không đi qua đây
     if (['PENDING_PAYMENT', 'CHECK_IN'].includes(apt.status)) return res.status(409).json({ message: 'Lịch này chưa đủ điều kiện dời: đang chờ cọc hoặc đang ở danh sách chờ' });
+    if (apt.source === WALK_IN) return res.status(409).json({ message: WALK_IN_TODAY_ONLY });
     await sequelize.transaction(async (t) => {
-      await lockForReservation(apt.id, t);
+      await lockForReservation(apt, t);
       await lockSlot(doctor_id || apt.doctor_id, appointment_date || apt.appointment_date, t);
       throwSlotError(await validateSlotChange(apt, { doctor_id: doctor_id || undefined, appointment_date, appointment_time }, t));
       apt.doctor_id = doctor_id || apt.doctor_id;
@@ -948,13 +966,17 @@ const updateAppointment = async (req, res) => {
     if (!apt) return res.status(404).json({ message: 'Không tìm thấy lịch hẹn' });
     if (CLOSED_STATUSES.includes(apt.status)) return res.status(409).json({ message: CLOSED_MESSAGE });
     await sequelize.transaction(async (t) => {
-      await lockForReservation(apt.id, t);
+      await lockForReservation(apt, t);
       await lockSlot(doctor_id !== undefined ? doctor_id : apt.doctor_id, appointment_date || apt.appointment_date, t);
-      throwSlotError(await validateSlotChange(apt, { doctor_id, appointment_date, appointment_time }, t));
+      const isWalkIn = apt.source === WALK_IN;
+      if (isWalkIn) await assertWalkInChange(apt, { doctor_id, appointment_date, appointment_time }, t);
+      else throwSlotError(await validateSlotChange(apt, { doctor_id, appointment_date, appointment_time }, t));
       apt.doctor_id = doctor_id !== undefined ? doctor_id : apt.doctor_id;
       apt.type = type || apt.type;
-      apt.appointment_date = appointment_date || apt.appointment_date;
-      apt.appointment_time = appointment_time || apt.appointment_time;
+      if (!isWalkIn) {
+        apt.appointment_date = appointment_date || apt.appointment_date;
+        apt.appointment_time = appointment_time || apt.appointment_time;
+      }
       apt.symptoms = symptoms || apt.symptoms;
       apt.pre_notes = pre_notes || apt.pre_notes;
       await apt.save({ transaction: t });
@@ -985,6 +1007,7 @@ const markNoShow = async (req, res) => {
   try {
     const apt = await Appointment.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!apt) throw new CancelError('Không tìm thấy lịch hẹn', 404);
+    if (apt.source === WALK_IN) throw new CancelError('Khách đã đến quầy. Nếu khách bỏ về, hãy ghi "Khách đã rời đi"');
     if (!['PENDING', 'CONFIRMED', 'WAITING'].includes(apt.status)) throw new CancelError('Chỉ ghi khách không đến cho lịch đang chờ khách');
     const start = dayjs(`${apt.appointment_date} ${String(apt.appointment_time).slice(0, 5)}`);
     if (dayjs().isBefore(start.add(NO_SHOW_GRACE_MINUTES, 'minute'))) throw new CancelError(`Chỉ ghi khách không đến sau giờ hẹn ${durationLabel(NO_SHOW_GRACE_MINUTES)}`);
@@ -1022,7 +1045,7 @@ const customerRescheduleAppointment = async (req, res) => {
       return res.status(400).json({ message: 'Giờ mới trùng với giờ đang đặt' });
     }
     await sequelize.transaction(async (t) => {
-      await lockForReservation(apt.id, t);
+      await lockForReservation(apt, t, true);
       await lockSlot(apt.doctor_id, appointment_date, t);
       throwSlotError(await validateAppointmentSlot({ doctor_id: apt.doctor_id, appointment_date, appointment_time, isCustomer: true, excludeId: apt.id, transaction: t }));
       await apt.update({ appointment_date, appointment_time, customer_reschedule_count: 1 }, { transaction: t });
@@ -1091,7 +1114,7 @@ const cancelAppointment = async (req, res) => {
     const apt = await Appointment.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!apt) throw new CancelError('Không tìm thấy lịch hẹn', 404);
     if (isCustomer && apt.customer_id !== req.user.id) throw new CancelError('Bạn không có quyền hủy lịch của người khác', 403);
-    if (await reservingWalkIn(apt.id, t)) throw new CancelError(RESERVED_MESSAGE, 409, { code: 'RESERVED_FOR_WALK_IN' });
+    if (await reservingWalkIn(apt.id, t)) throw new CancelError(await reservedMessage(apt.id, isCustomer, t), 409, { code: 'RESERVED_FOR_WALK_IN' });
 
     // Lịch online đã trả tiền nằm ở hàng chờ bác sĩ (WAITING): khách tự hủy được nếu chưa tới giờ khám
     const start = dayjs(`${apt.appointment_date} ${String(apt.appointment_time).slice(0, 5)}`);
@@ -1335,12 +1358,19 @@ const releaseStaleWalkIns = async (today) => {
 // không hủy / đổi được (chặn khách tự hủy lấy điểm rồi vẫn được trừ cọc ở lần khám này).
 const TRANSFERABLE_STATUSES = ['PENDING', 'CONFIRMED', 'WAITING', 'NEEDS_RESCHEDULE'];
 const OPEN_WALK_IN_STATUSES = ['CHECK_IN', 'WAITING', 'IN_PROGRESS'];
-const RESERVED_MESSAGE = 'Lịch này đang được dùng cho lượt khám tại quầy hôm nay (tiền cọc sẽ trừ vào lần khám đó), chưa hủy / đổi được. Nếu khách không khám nữa, CSKH ghi khách rời đi trước.';
+// Câu báo khi lịch đang được giữ: khách đọc trên website khác với CSKH đọc trên trang nội bộ
+const RESERVED_STAFF_MESSAGE = 'Lịch này đang được giữ cho lượt khám tại quầy hôm nay của khách nên chưa hủy hoặc đổi được. Nếu khách không khám nữa, hãy ghi "Khách đã rời đi" ở lượt khám tại quầy trước.';
+const reservedCustomerMessage = (deposit) => `Bạn đang khám tại phòng khám hôm nay thay cho lịch này nên tạm thời không hủy hoặc đổi lịch được.${deposit > 0 ? ` Tiền cọc ${deposit.toLocaleString('vi-VN')}đ sẽ được trừ vào hóa đơn hôm nay.` : ''} Nếu hôm nay bạn không khám nữa, vui lòng báo nhân viên tại quầy.`;
+const reservedMessage = async (aptId, isCustomer, transaction) => (isCustomer
+  ? reservedCustomerMessage(getDepositPaid(await Invoice.findOne({ where: { appointment_id: aptId }, raw: true, transaction })))
+  : RESERVED_STAFF_MESSAGE);
 // Đổi lịch / sửa lịch: khóa dòng lịch rồi mới kiểm tra "đang được giữ cho lượt khám tại quầy".
 // Không khóa thì CSKH vừa tạo lượt tại quầy (đang giữ khóa dòng, chưa commit) vẫn lọt qua kiểm tra, đổi lịch xong sau khi lượt kia commit.
-const lockForReservation = async (aptId, transaction) => {
-  await Appointment.findByPk(aptId, { attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE });
-  if (await reservingWalkIn(aptId, transaction)) throw new WalkInError(RESERVED_MESSAGE, 409, { code: 'RESERVED_FOR_WALK_IN' });
+// Đọc lại lịch sau khi có khóa: trong lúc chờ, bác sĩ có thể vừa hoàn tất khám (lịch này đã hủy, cọc đã chuyển) => không ghi đè thành "đã xác nhận".
+const lockForReservation = async (apt, transaction, isCustomer = false) => {
+  await apt.reload({ transaction, lock: transaction.LOCK.UPDATE });
+  if (CLOSED_STATUSES.includes(apt.status)) throw new WalkInError(CLOSED_MESSAGE, 409);
+  if (await reservingWalkIn(apt.id, transaction)) throw new WalkInError(await reservedMessage(apt.id, isCustomer, transaction), 409, { code: 'RESERVED_FOR_WALK_IN' });
 };
 const transferableWhere = ({ customer_id, patient_profile_id, today }) => ({
   customer_id, patient_profile_id, appointment_date: { [Op.gt]: today }, status: { [Op.in]: TRANSFERABLE_STATUSES },
@@ -1395,7 +1425,7 @@ const transferDeposit = async (walkIn, user, transaction) => {
   const deposit = getDepositPaid(invoice);
   await AppointmentCancellation.create({
     appointment_id: from.id, cancelled_by: user.id, cancelled_by_role: user.role, initiator: 'CUSTOMER',
-    reason: `Khách đến khám sớm tại quầy ngày ${dayjs(walkIn.appointment_date).format('DD/MM/YYYY')}, cọc chuyển sang lần khám đó (mã ${shortCode(walkIn.id)})`,
+    reason: `Khách đến khám sớm tại quầy ngày ${dayjs(walkIn.appointment_date).format('DD/MM/YYYY')} thay cho lịch này (mã ${shortCode(walkIn.id)})${deposit > 0 ? ', cọc chuyển sang lần khám đó' : ''}`,
     previous_status: from.status, deposit_paid: deposit, deposit_outcome: 'TRANSFERRED',
   }, { transaction });
   const before = aptMail(from);

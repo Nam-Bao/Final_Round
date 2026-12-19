@@ -109,12 +109,33 @@ module.exports = async () => {
   ];
   for (const [ten, r] of giu) ok(`A4. Trong lúc lượt tại quầy còn mở, ${ten}: ${r.status} ${r.data?.code || ''} (kỳ vọng 409 RESERVED_FOR_WALK_IN)`, r.status === 409 && r.data?.code === 'RESERVED_FOR_WALK_IN', r.data);
   ok(`A4. Lịch cũ vẫn nguyên: ${docLich(oldA).status}`, docLich(oldA).status === 'CONFIRMED');
+  const cauKhach = [giu[0][1].data?.message, giu[1][1].data?.message];
+  ok(`A4. Câu báo cho khách viết cho khách đọc, có số cọc: "${cauKhach[0]}"`, cauKhach.every((c) => /^Bạn đang khám/.test(c) && c.includes('50.000đ') && !/CSKH|walk-in/i.test(c)), cauKhach);
+  const lichSu = (await call('GET', `${A}/my-history`, kA.token)).data?.data || [];
+  ok('A4. Sổ lịch khám của khách: lịch cũ có lý do đang giữ (ẩn nút Hủy / Đổi), các lịch khác không có', !!lichSu.find((x) => x.id === oldA)?.held_message && lichSu.filter((x) => x.held_message).length === 1);
 
   const inv = await moiVao(kA, walkA);
   ok(`A5. Mời vào phòng: ${inv.status}`, inv.status === 200, inv.data);
   const st1 = await batDau(walkA);
   const back = await call('PUT', `${A}/${walkA}/return-to-queue`, bs.token);
   ok(`A6. Bắt đầu khám rồi trả về hàng chờ (${st1.status}, ${back.status}): lịch cũ vẫn ${docLich(oldA).status}, chưa chuyển cọc`, st1.status === 200 && back.status === 200 && docLich(oldA).status === 'CONFIRMED' && soLanChuyen(oldA) === 0);
+  // Lượt tại quầy đang ở hàng chờ bác sĩ: CSKH không dời được sang ngày khác (dời được thì lịch cũ hết bị giữ)
+  const gioA = sql('booking', `SELECT left(appointment_time::text, 5) FROM "Appointments" WHERE id = '${walkA}'`);
+  const doi = [
+    ['sửa ngày', await call('PUT', `${A}/${walkA}`, cskh.token, { appointment_date: ngay, appointment_time: '14:00' })],
+    ['sửa giờ', await call('PUT', `${A}/${walkA}`, cskh.token, { appointment_date: today, appointment_time: gioA === '16:30' ? '16:00' : '16:30' })],
+    ['dời lịch', await call('PUT', `${A}/${walkA}/reschedule`, cskh.token, { appointment_date: ngay, appointment_time: '14:00', note: 'test' })],
+    ['ghi không đến', await call('PUT', `${A}/${walkA}/no-show`, cskh.token, {})],
+  ];
+  for (const [ten, r] of doi) ok(`A6. CSKH ${ten} lượt tại quầy: ${r.status} (kỳ vọng bị từ chối)`, r.status === 409 || r.status === 400, r.data);
+  const bacSi2 = sql('identity', `SELECT id FROM "Users" WHERE role = 'DOCTOR' AND status = 'ACTIVE' AND id <> '${doctor}' ORDER BY email LIMIT 1`);
+  sql('booking', `DELETE FROM "WorkShifts" WHERE employee_id = '${bacSi2}' AND date = '${today}'`);
+  const doiBs0 = await call('PUT', `${A}/${walkA}`, cskh.token, { doctor_id: bacSi2, appointment_date: today, appointment_time: gioA });
+  sql('booking', `INSERT INTO "WorkShifts"(id, employee_id, date, shift_type, status, "createdAt", "updatedAt") VALUES (gen_random_uuid(), '${bacSi2}', '${today}', 'AFTERNOON', 'SCHEDULED', now(), now())`);
+  const doiBs1 = await call('PUT', `${A}/${walkA}`, cskh.token, { doctor_id: bacSi2, appointment_date: today, appointment_time: gioA });
+  const doiBs2 = await call('PUT', `${A}/${walkA}`, cskh.token, { doctor_id: doctor, appointment_date: today, appointment_time: gioA });
+  ok(`A6. Đổi bác sĩ cho lượt tại quầy: không có ca ${doiBs0.status}, có ca ${doiBs1.status}, đổi về ${doiBs2.status}; lịch cũ vẫn bị giữ`,
+    doiBs0.status === 400 && doiBs1.status === 200 && doiBs2.status === 200 && (await khachHuy(kA, oldA)).status === 409, [doiBs0.data, doiBs1.data, doiBs2.data]);
   const st2 = await batDau(walkA);
   const [f1, f2] = await Promise.all([hoanTat(walkA), hoanTat(walkA)]); // bấm đúp
   const fOk = [f1, f2].filter((r) => r.status === 200);
@@ -184,6 +205,7 @@ module.exports = async () => {
   // ---------- E. Hủy / đổi giờ đúng lúc CSKH tạo lượt ----------
   // Lệnh của khách gửi trễ dần (0..400 ms) để có cả vòng khách thắng và vòng CSKH thắng
   const ngay2 = ngayTrong(doctor);
+  const ngay3 = ngayTrong(doctor);
   const nguoi = [1, 3, 5, 6, 7].map((i) => khach[i]); // dùng lại khách đã xong các bước trên (vẫn chưa từng khám, hôm nay không còn lượt mở)
   const tre = [0, 100, 200, 300, 400];
   const ms = (n) => new Promise((r) => setTimeout(r, n));
@@ -214,6 +236,21 @@ module.exports = async () => {
   console.table(vong2);
   ok('E2. Khách đổi giờ đúng lúc CSKH tạo lượt (5 vòng): không có vòng nào đổi được giờ SAU khi lịch đã bị giữ', vong2.every((v) => v.dung), vong2);
 
+  // CSKH bấm dời lịch cũ liên tục đúng lúc bác sĩ hoàn tất khám: lịch vừa hủy (đã chuyển cọc) không được "sống lại"
+  const vong3 = [];
+  for (let i = 0; i < 4; i++) {
+    const old = await datCoc(kA, ['14:00', '14:30', '15:00', '15:30'][i], { ngayHen: ngay3 });
+    sql('booking', `UPDATE "Appointments" SET status = 'PENDING' WHERE id = '${old}'`);
+    const w = await taoLuot(kA, old);
+    const wid = w.data?.data?.id;
+    await moiVao(kA, wid); await batDau(wid);
+    const [f, ...d] = await Promise.all([hoanTat(wid), ...Array.from({ length: 25 }, (_, j) => ms(j * 12).then(() => call('PUT', `${A}/${old}/reschedule`, cskh.token, { appointment_date: ngay3, appointment_time: '16:30', note: 'test' })))]);
+    const st = docLich(old).status;
+    vong3.push({ vong: i + 1, hoan_tat: f.status, doi_thanh_cong: d.filter((r) => r.status === 200).length, lich_cu: st, so_lan_chuyen: soLanChuyen(old), dung: f.status === 200 && d.every((r) => r.status === 409) && st === 'CANCELLED' && soLanChuyen(old) === 1 });
+  }
+  console.table(vong3);
+  ok('E3. CSKH dời lịch cũ đúng lúc bác sĩ hoàn tất khám (4 vòng × 25 lần bấm): lịch cũ luôn ở trạng thái đã hủy', vong3.every((v) => v.dung), vong3);
+
   // ---------- F. Doanh thu ----------
   const dt1 = await revenue();
   const examTang = Number(dt1.exam || 0) - Number(dt0.exam || 0);
@@ -222,6 +259,7 @@ module.exports = async () => {
 
   ketQua.vong_huy_dong_thoi = vong;
   ketQua.vong_doi_gio_dong_thoi = vong2;
+  ketQua.vong_doi_luc_hoan_tat = vong3;
   ketQua.doanh_thu = { truoc: dt0, sau: dt1 };
   console.log(`Kết quả: ${ghiKetQua('6-kham-thay-lich', ketQua)}`);
 };

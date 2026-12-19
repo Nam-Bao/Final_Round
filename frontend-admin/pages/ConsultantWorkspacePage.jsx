@@ -134,7 +134,7 @@ export default function ConsultantWorkspacePage() {
   // Khách chờ lâu nên về: chưa khám thì không phát sinh tiền
   const handleWalkInLeft = () => Modal.confirm({
     title: `Ghi nhận ${selectedCustomer.customer_name} đã rời đi?`,
-    content: 'Khách được đưa khỏi danh sách chờ và không phát sinh phí khám.',
+    content: `Khách được đưa khỏi danh sách chờ và không phát sinh phí khám.${selectedCustomer.transfer_from ? ` Lịch hẹn ${selectedCustomer.transfer_from.appointment_time} ${dayjs(selectedCustomer.transfer_from.appointment_date).format('DD/MM/YYYY')} giữ nguyên, khách hủy hoặc đổi lại được như bình thường.` : ''}`,
     okText: 'Khách đã rời đi', okButtonProps: { danger: true }, cancelText: 'Đóng',
     onOk: async () => {
       try {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Row, Col, Card, Calendar, Badge, Modal, Form, Input, Select, DatePicker, Button, List, Typography, Space, Tag, message, Radio } from 'antd';
+import { Row, Col, Card, Calendar, Badge, Modal, Form, Input, Select, DatePicker, Button, List, Typography, Space, Tag, message, Radio, Alert } from 'antd';
 import { PrinterOutlined, CalendarOutlined, PlusOutlined, PhoneOutlined, UserOutlined, DeleteOutlined, AlertOutlined, DollarOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import { customerFilterOption, customerLabel } from '../utils/customerSearch';
@@ -245,7 +245,18 @@ export default function AppointmentManagementPage() {
     },
   });
 
-  const openCancel = () => { setCancelInitiator(null); setCancelReason(''); setCancelOpen(true); };
+  // Khám tại quầy thay cho lịch hẹn ngày sau: lượt tại quầy (walk-in) và lịch hẹn đang được giữ cho lượt đó
+  const isWalkIn = editingAppointment?.source === 'WALK_IN';
+  const heldBy = editingAppointment && appointments.find((a) => a.transfer_from_id === editingAppointment.id && a.source === 'WALK_IN'
+    && a.appointment_date === dayjs().format('YYYY-MM-DD') && ['CHECK_IN', 'WAITING', 'IN_PROGRESS'].includes(a.status));
+  const replacedApt = isWalkIn && editingAppointment.transfer_from_id ? appointments.find((a) => a.id === editingAppointment.transfer_from_id) : null;
+  const aptLabel = (a) => `${String(a.appointment_time).slice(0, 5)} ngày ${dayjs(a.appointment_date).format('DD/MM/YYYY')}`;
+
+  const openCancel = () => {
+    setCancelInitiator(isWalkIn ? 'CUSTOMER' : null);
+    setCancelReason(isWalkIn ? 'Khách đến thẳng đã rời đi, chưa khám' : '');
+    setCancelOpen(true);
+  };
 
   const handleCancelAppointment = async () => {
     if (!cancelInitiator) return message.warning('Chọn bên yêu cầu hủy lịch');
@@ -333,6 +344,7 @@ export default function AppointmentManagementPage() {
   };
 
   const isReadOnly = editingAppointment && ['WAITING_FOR_SALE', 'COMPLETED', 'NO_SHOW'].includes(editingAppointment.status);
+  const isLocked = isReadOnly || !!heldBy;
 
   return (
     <Row gutter={16} className="h-[85vh]">
@@ -426,7 +438,16 @@ export default function AppointmentManagementPage() {
           </Space>
         )}
 
-        <Form form={form} layout="vertical" onFinish={handleSubmit} initialValues={{ method: 'OFFLINE', type: 'NEW_EXAM' }} disabled={isReadOnly}>
+        {heldBy && (
+          <Alert className="mb-4" type="warning" showIcon message={`Lịch đang được giữ cho lượt khám tại quầy ${aptLabel(heldBy)}`}
+            description='Khi bác sĩ hoàn tất khám, lịch này tự hủy và cọc (nếu có) trừ vào hóa đơn hôm nay. Nếu khách không khám nữa, mở lượt khám tại quầy và ghi "Khách đã rời đi", sau đó lịch này hủy / đổi được như bình thường.' />
+        )}
+        {isWalkIn && !isReadOnly && (
+          <Alert className="mb-4" type="info" showIcon message="Lượt khám tại quầy hôm nay, không đổi ngày giờ"
+            description={replacedApt ? `Khám thay cho lịch hẹn ${aptLabel(replacedApt)}.` : undefined} />
+        )}
+
+        <Form form={form} layout="vertical" onFinish={handleSubmit} initialValues={{ method: 'OFFLINE', type: 'NEW_EXAM' }} disabled={isLocked}>
           
           {!editingAppointment && (
             <div className="mb-4 text-center">
@@ -495,7 +516,7 @@ export default function AppointmentManagementPage() {
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="appointment_date" label="Ngày khám" rules={[{ required: true }]}>
-                <DatePicker format="DD/MM/YYYY" className="w-full" onChange={(val) => {
+                <DatePicker format="DD/MM/YYYY" className="w-full" disabled={isLocked || isWalkIn} onChange={(val) => {
                      form.setFieldsValue({ doctor_id: null, appointment_time: null });
                      setAvailableSlots([]);
                      if (val) {
@@ -509,7 +530,8 @@ export default function AppointmentManagementPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="doctor_id" label="Bác sĩ (Tuỳ chọn)">
-                <Select placeholder={doctors.length > 0 ? "Chọn Bác sĩ" : "Không có bác làm việc"} allowClear onChange={(val) => {
+                <Select placeholder={doctors.length > 0 ? "Chọn Bác sĩ" : "Không có bác làm việc"} allowClear={!isWalkIn} disabled={isLocked || (isWalkIn && editingAppointment.status !== 'WAITING')} onChange={(val) => {
+                      if (isWalkIn) return; // lượt tại quầy: đổi bác sĩ, giữ nguyên giờ
                       form.setFieldsValue({ appointment_time: null });
                       if (val) fetchAvailableSlots(val);
                       else setAvailableSlots([]);
@@ -527,7 +549,7 @@ export default function AppointmentManagementPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="appointment_time" label="Giờ khám" rules={[{ required: true, message: 'Vui lòng chọn giờ' }]}>
-                 <Select placeholder="Chọn giờ trống">
+                 <Select placeholder="Chọn giờ trống" disabled={isLocked || isWalkIn}>
                     {(availableSlots || []).map(time => (<Select.Option key={time} value={time}>{time}</Select.Option>))}
                     {editingAppointment && editingAppointment.appointment_time && !availableSlots.includes(String(editingAppointment.appointment_time).slice(0,5)) && (
                        <Select.Option value={String(editingAppointment.appointment_time).slice(0,5)}>{String(editingAppointment.appointment_time).slice(0,5)} (Giờ cũ)</Select.Option>
@@ -542,28 +564,35 @@ export default function AppointmentManagementPage() {
           </Form.Item>
 
           <div className="flex justify-between items-center mt-6">
-            {editingAppointment && !isReadOnly ? (
+            {editingAppointment && !isLocked ? (
               <Space>
-                <Button danger type="text" icon={<DeleteOutlined />} onClick={openCancel}>Hủy Lịch</Button>
-                {canMarkNoShow(editingAppointment) && <Button danger onClick={handleNoShow}>Khách không đến</Button>}
+                <Button danger type="text" icon={<DeleteOutlined />} onClick={openCancel}>{isWalkIn ? 'Khách đã rời đi' : 'Hủy Lịch'}</Button>
+                {!isWalkIn && canMarkNoShow(editingAppointment) && <Button danger onClick={handleNoShow}>Khách không đến</Button>}
               </Space>
             ) : <div/>}
             
             <Space>
-              <Button onClick={() => setIsModalVisible(false)}>Đóng</Button>
-              {!isReadOnly && <Button type="primary" htmlType="submit" loading={loading}>Lưu Lịch Hẹn</Button>}
+              <Button disabled={false} onClick={() => setIsModalVisible(false)}>Đóng</Button>
+              {!isLocked && <Button type="primary" htmlType="submit" loading={loading}>Lưu Lịch Hẹn</Button>}
             </Space>
           </div>
         </Form>
       </Modal>
 
-      <Modal title="Hủy lịch hẹn" open={cancelOpen} onCancel={() => setCancelOpen(false)} onOk={handleCancelAppointment}
+      <Modal title={isWalkIn ? 'Ghi nhận khách đã rời đi' : 'Hủy lịch hẹn'} open={cancelOpen} onCancel={() => setCancelOpen(false)} onOk={handleCancelAppointment}
         okText="Xác nhận hủy" okButtonProps={{ danger: true, loading }} destroyOnHidden>
+        {isWalkIn ? (
+          <p className="text-sm text-gray-600 mb-3">
+            Chỉ kết thúc lượt khám tại quầy hôm nay, không phát sinh phí khám.
+            {replacedApt && <> Lịch hẹn <b>{aptLabel(replacedApt)}</b> giữ nguyên, khách hủy hoặc đổi lại được như bình thường.</>}
+          </p>
+        ) : (<>
         <p className="text-sm text-gray-500 mb-2">Bên yêu cầu hủy quyết định tiền cọc của khách (chính sách mục 2):</p>
         <Radio.Group value={cancelInitiator} onChange={e => setCancelInitiator(e.target.value)} className="flex flex-col gap-2 mb-3">
           <Radio value="CUSTOMER"><b>Khách yêu cầu hủy</b> <span className="text-gray-500">(khách gọi / nhắn xin hủy) - khách mất tiền cọc</span></Radio>
           <Radio value="CLINIC"><b>Phòng khám hủy</b> <span className="text-gray-500">(bác sĩ vắng, sự cố...) - hoàn cọc cho khách</span></Radio>
         </Radio.Group>
+        </>)}
         <Input.TextArea rows={3} maxLength={500} value={cancelReason} onChange={e => setCancelReason(e.target.value)}
           placeholder="Lý do hủy (bắt buộc, ít nhất 10 ký tự). Phòng khám hủy: lý do hiển thị cho khách." />
       </Modal>
